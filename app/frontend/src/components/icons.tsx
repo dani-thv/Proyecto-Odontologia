@@ -21,10 +21,10 @@ function Icon({ size = 16, strokeWidth = 2, children, ...rest }: IconProps & { c
 }
 
 export const HomeIcon = (p: IconProps) => (
-  <Icon {...p}><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></Icon>
+  <Icon {...p}><rect x="3" y="3" width="7" height="7" rx="1.6" /><rect x="14" y="3" width="7" height="7" rx="1.6" /><rect x="3" y="14" width="7" height="7" rx="1.6" /><rect x="14" y="14" width="7" height="7" rx="1.6" /></Icon>
 );
 export const CalendarIcon = (p: IconProps) => (
-  <Icon {...p}><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></Icon>
+  <Icon {...p}><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M16 3v4M8 3v4M3 10h18m-12 5 2 2 4-4" /></Icon>
 );
 export const UsersIcon = (p: IconProps) => (
   <Icon {...p}>
@@ -32,8 +32,30 @@ export const UsersIcon = (p: IconProps) => (
     <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
   </Icon>
 );
+export const UserIcon = (p: IconProps) => (
+  <Icon {...p} strokeLinecap="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2" /></Icon>
+);
+export const IdCardIcon = (p: IconProps) => (
+  <Icon {...p} strokeLinecap="round"><rect x="3" y="5" width="18" height="14" rx="3" /><circle cx="8.5" cy="10" r="1.6" /><path d="M6 16v-.4a2.5 2.5 0 0 1 5 0v.4m3-6h3m-3 4h3" /></Icon>
+);
+export const LockIcon = (p: IconProps) => (
+  <Icon {...p} strokeLinecap="round"><rect x="5" y="10" width="14" height="11" rx="3" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" /></Icon>
+);
+export const PencilIcon = (p: IconProps) => (
+  <Icon {...p} strokeLinecap="round" strokeLinejoin="round"><path d="m14.5 6 3.5 3.5M4 20l4.7-1 10.6-10.6a2.5 2.5 0 0 0-3.5-3.5L5.2 15.5Z" /></Icon>
+);
 export const CardIcon = (p: IconProps) => (
   <Icon {...p}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></Icon>
+);
+export const PaymentDepositIcon = (p: IconProps) => (
+  <Icon {...p} viewBox="0 0 36 36" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+    <g className="payment-deposit-bill">
+      <rect x="13" y="12" width="10" height="14" rx="2" fill="var(--color-emerald-100)" />
+      <path d="M16 16h4m-4 3h4" />
+    </g>
+    <path d="M6 21h24v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" fill="var(--color-emerald-50)" />
+    <path d="M11 21h14m-9 4 1.5 1.5L20 24" />
+  </Icon>
 );
 export const DotsIcon = (p: IconProps) => (
   <Icon {...p}><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /><circle cx="5" cy="12" r="1.5" /></Icon>
@@ -43,6 +65,18 @@ export const CloseIcon = (p: IconProps) => (
 );
 export const PlusIcon = (p: IconProps) => (
   <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>
+);
+export const TrashIcon = (p: IconProps) => (
+  <Icon {...p} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />
+  </Icon>
+);
+export const GripIcon = (p: IconProps) => (
+  <Icon {...p} fill="currentColor" stroke="none">
+    <circle cx="9" cy="5" r="1.5" /><circle cx="15" cy="5" r="1.5" />
+    <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
+    <circle cx="9" cy="19" r="1.5" /><circle cx="15" cy="19" r="1.5" />
+  </Icon>
 );
 export const CheckIcon = (p: IconProps) => (
   <Icon {...p}><polyline points="20 6 9 17 4 12" /></Icon>

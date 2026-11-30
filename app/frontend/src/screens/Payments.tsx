@@ -1,3 +1,4 @@
+import { useClinicClock, clinicTime } from "@/hooks/useClinicClock";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { PaymentMethod } from "@/types";
@@ -7,10 +8,11 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useToast } from "@/components/Toast";
 import { doctorById } from "@/constants/doctors";
 import { formatCOP } from "@/utils/format";
-import { formatLongDate, formatShortDate, toHHMM, toISODate } from "@/utils/dates";
+import { formatLongDate, formatShortDate } from "@/utils/dates";
 import { dailyClosing, paymentsWithRemaining, planPaid, planPending, planProgress } from "@/utils/finance";
 import PaymentFormModal from "@/components/PaymentFormModal";
-import { ChevronDownIcon, DownloadIcon, FileIcon, PlusIcon, ToothIcon } from "@/components/icons";
+import PaymentAccountPicker from "./PaymentAccountPicker";
+import { CalendarIcon, CardIcon, ChevronDownIcon, ClockIcon, DownloadIcon, FileIcon, PaymentDepositIcon, ToothIcon, UsersIcon } from "@/components/icons";
 
 const METHOD_STYLES: Record<PaymentMethod, string> = {
   Efectivo: "bg-slate-100 text-slate-600 border-slate-300",
@@ -22,7 +24,7 @@ const MethodPill = ({ method }: { method: PaymentMethod }) => (
   <span className={`inline-flex rounded-md border px-2.5 py-[3px] text-[11.5px] font-semibold ${METHOD_STYLES[method]}`}>{method}</span>
 );
 
-const TABLE_COLS = "grid-cols-[110px_1.8fr_1fr_1fr_1fr_90px_95px]";
+const TABLE_COLS = "grid-cols-[110px_1.8fr_1fr_1fr_1fr_95px]";
 
 const sectionTitle = "mb-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400";
 
@@ -76,7 +78,7 @@ export default function Payments() {
   const isMobile = useIsMobile();
   const toast = useToast();
 
-  const today = useMemo(() => toISODate(new Date()), []);
+  const { today } = useClinicClock();
 
   const accounts = useMemo(
     () =>
@@ -100,9 +102,9 @@ export default function Payments() {
     const onBeforePrint = () => {
       setPrintTarget((prev) =>
         prev
-          ? { ...prev, printedAt: toHHMM(new Date()) }
+          ? { ...prev, printedAt: clinicTime().time }
           : closing.transactionCount > 0
-            ? { type: "closing", printedAt: toHHMM(new Date()) }
+            ? { type: "closing", printedAt: clinicTime().time }
             : null,
       );
     };
@@ -134,20 +136,28 @@ export default function Payments() {
   const handlePay = async (payment: Parameters<typeof addPayment>[1]) => {
     await addPayment(plan.id, payment);
     setPaying(false);
-    toast(`Abono de ${formatCOP(payment.amount)} registrado`);
+    toast(
+      `Abono de ${formatCOP(payment.amount)} registrado`,
+      "success",
+      <PaymentDepositIcon
+        key={`${plan.id}-${plan.payments.length}`}
+        size={36}
+        className="shrink-0 rounded-lg bg-emerald-50 text-emerald-700"
+      />,
+    );
   };
 
   const handlePrintClosing = () => {
     if (closing.transactionCount === 0) return;
     flushSync(() => {
-      setPrintTarget({ type: "closing", printedAt: toHHMM(new Date()) });
+      setPrintTarget({ type: "closing", printedAt: clinicTime().time });
     });
     window.print();
   };
 
   const handlePrintReceipt = (paymentId: string) => {
     flushSync(() => {
-      setPrintTarget({ type: "receipt", paymentId, printedAt: toHHMM(new Date()) });
+      setPrintTarget({ type: "receipt", paymentId, printedAt: clinicTime().time });
     });
     window.print();
   };
@@ -166,47 +176,47 @@ export default function Payments() {
       bad: "border-red-200 bg-red-50 text-red-600 [&_p:first-child]:text-red-700",
     } as const;
     return (
-      <div className={`rounded-lg border px-4 py-3 mobile:px-2.5 mobile:py-2 ${tones[tone]}`}>
-        <p className="text-xs font-semibold mobile:text-[10.5px]">{label}</p>
-        <p className="mt-0.5 text-[22px] font-extrabold mobile:text-[15px]">{formatCOP(value)}</p>
+      <div className={`flex min-w-0 items-center gap-3 rounded-xl border px-4 py-3 mobile:gap-2 mobile:px-3 ${tones[tone]}`}>
+        <span className={`grid size-10 shrink-0 place-items-center rounded-xl mobile:size-9 ${tone === "bad" ? "bg-red-100" : tone === "good" ? "bg-green-100" : "bg-sky-100"}`} aria-hidden="true">
+          {label === "Pendiente" ? <span className="text-xl font-extrabold leading-none">$</span> : label === "Costo total" ? <CardIcon size={19} /> : <PaymentDepositIcon size={24} />}
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold mobile:text-[10.5px]">{label}</p>
+          <p className="mt-0.5 text-[22px] font-extrabold tabular-nums break-words mobile:text-[15px]">{formatCOP(value)}</p>
+        </div>
       </div>
     );
   };
 
   return (
-    <div className="fade-in flex w-full flex-col gap-4 mobile:gap-3 mobile:pb-6">
-      <section className="card card-shadow px-[22px] py-[18px] mobile:px-4 mobile:py-3.5" aria-label="Resumen de cuenta">
-        <div className="mb-3.5 flex items-end gap-3">
-          <div className="flex-1">
-            <label htmlFor="pay-patient" className="mb-1 block text-[11.5px] font-bold uppercase tracking-wide text-slate-500">
-              Seleccionar paciente
-            </label>
-            <select
-              id="pay-patient"
-              className="input w-full border-slate-300 bg-white text-sm font-semibold mobile:text-[13px]"
-              value={plan.id}
-              onChange={(e) => { setSelectedId(e.target.value); setExpanded(null); }}
-            >
-              {accounts.map((a) => (
-                <option key={a.plan.id} value={a.plan.id}>{a.patient.name} – {a.patient.cedula} · {a.plan.concept}</option>
-              ))}
-            </select>
-          </div>
-          <button type="button" className="btn-orange shrink-0" onClick={() => setPaying(true)} disabled={pending === 0}>
-            <PlusIcon size={13} strokeWidth={2.5} /> Registrar abono
+    <div className="flex w-full flex-col gap-4 mobile:gap-3 mobile:pb-6">
+      <section className="card card-shadow clinic-feature-panel border-t-[3px]! border-t-violet-500! px-[22px] py-5 mobile:px-4 mobile:py-4" aria-label="Resumen de cuenta">
+        <div className="-mx-[22px] -mt-5 mb-4 flex items-center gap-3 rounded-t-[inherit] border-b border-violet-100 bg-violet-50/70 px-[22px] py-4 mobile:-mx-4 mobile:-mt-4 mobile:px-4 mobile:py-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700"><CardIcon size={20} /></span>
+          <div><h2 className="text-base font-bold text-violet-900">Cuenta del paciente</h2><p className="text-xs text-slate-500">Consulta el saldo y registra abonos del tratamiento.</p></div>
+        </div>
+        <div className="mb-3.5 flex flex-wrap items-end gap-3">
+          <PaymentAccountPicker accounts={accounts} current={current} onSelect={(id) => { setSelectedId(id); setExpanded(null); }} />
+          <button type="button" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 text-sm font-bold text-emerald-800 transition-colors hover:bg-emerald-100 active:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => setPaying(true)} disabled={pending === 0}>
+            <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 3h6l-1 3c4 2 6 6 6 10a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5c0-4 2-8 6-10L9 3Z" fill="#D1FAE5" />
+              <path d="M9 6h6m-1 4h-2.5a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3H10m2-7v8" />
+            </svg>
+            Registrar abono
           </button>
         </div>
 
-        <div className="mb-3.5 grid grid-cols-3 gap-4 mobile:gap-2">
+        <div className="mb-3.5 grid grid-cols-3 gap-4 mobile:grid-cols-2 mobile:gap-2 mobile:[&>*:first-child]:col-span-2">
+          {metric("Pendiente", pending, pending > 0 ? "bad" : "good")}
           {metric("Costo total", plan.totalCost, "neutral")}
           {metric("Abonado", planPaid(plan), "good")}
-          {metric("Pendiente", pending, pending > 0 ? "bad" : "good")}
         </div>
 
-        <div>
-          <div className="mb-1 flex justify-between text-[11.5px]">
-            <span className="text-slate-500">Progreso de pago del tratamiento</span>
-            <span className="font-bold text-slate-800">{progress}%</span>
+        <div className="rounded-xl bg-slate-50 px-3 py-3">
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-600">Progreso de pago</span>
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">{progress}%</span>
           </div>
           <div className="progress-track h-1.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progreso de pago">
             <div className="progress-fill" style={{ width: `${progress}%` }} />
@@ -214,13 +224,16 @@ export default function Payments() {
         </div>
       </section>
 
-      <section className="card card-shadow overflow-hidden" aria-labelledby="pay-history">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 mobile:px-4 mobile:py-3">
-          <div>
+      <section className="card card-shadow overflow-hidden border-t-[3px]! border-t-pink-400!" aria-labelledby="pay-history">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-pink-100 bg-pink-50/70 px-5 py-4 mobile:px-4 mobile:py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-pink-100 text-pink-700"><ClockIcon size={19} /></span>
+            <div>
             <h2 id="pay-history" className="text-[15px] font-bold text-slate-800 mobile:text-sm">
-              Historial de abonos — <span className="text-brand">{patient.name}</span>
+              Historial de abonos — <span className="text-pink-700">{patient.name}</span>
             </h2>
-            <p className="mt-px text-[11px] text-slate-400">{plan.payments.length} transacciones registradas</p>
+            <p className="mt-px text-[11px] text-slate-500">{plan.payments.length} {plan.payments.length === 1 ? "transacción registrada" : "transacciones registradas"}</p>
+            </div>
           </div>
         </header>
 
@@ -241,8 +254,9 @@ export default function Payments() {
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13.5px] font-bold leading-tight text-slate-800">{p.concept}</span>
-                      <span className="mt-1 block text-[11.5px] text-slate-500">
-                        🗓️ {formatShortDate(p.date)}{p.time ? ` · ${p.time}` : ""}
+                      <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-slate-500">
+                        <CalendarIcon size={13} className="shrink-0" />
+                        <span>{formatShortDate(p.date)}{p.time ? ` · ${p.time}` : ""}</span>
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
@@ -257,10 +271,7 @@ export default function Payments() {
                         <span className="text-xs text-slate-500">Saldo restante:</span>
                         <span className={`text-[13px] font-bold ${p.remaining > 0 ? "text-red-600" : "text-green-600"}`}>{formatCOP(p.remaining)}</span>
                       </div>
-                      <div className="flex items-center justify-between border-t border-dashed border-slate-100 pt-2">
-                        <span className="text-xs text-slate-500">
-                          Firma: <strong className="font-serif text-[13px] italic text-slate-700">{p.signature}</strong>
-                        </span>
+                      <div className="flex justify-end border-t border-dashed border-slate-100 pt-2">
                         <button
                           type="button"
                           onClick={() => handlePrintReceipt(p.id)}
@@ -278,19 +289,19 @@ export default function Payments() {
         ) : (
           <div className="overflow-x-auto" role="table" aria-label="Historial de abonos">
             <div className={`tbl-head min-w-[660px] rounded-none ${TABLE_COLS}`} role="row">
-              {["Fecha", "Concepto", "Monto", "Saldo restante", "Método", "Firma", "Recibo"].map((h) => <span key={h} role="columnheader">{h}</span>)}
+              {["Fecha", "Concepto", "Monto", "Saldo restante", "Método", "Recibo"].map((h) => <span key={h} role="columnheader">{h}</span>)}
             </div>
             <div className="min-w-[660px]">
               {history.map((p) => (
                 <div key={p.id} className={`tbl-row ${TABLE_COLS}`} role="row">
-                  <p className="text-[13px] text-slate-500" role="cell">
-                    {formatShortDate(p.date)}{p.time ? ` · ${p.time}` : ""}
-                  </p>
+                  <div className="text-[13px] leading-tight text-slate-600 tabular-nums" role="cell">
+                    <time dateTime={p.date} className="block">{formatShortDate(p.date)}</time>
+                    {p.time && <span className="mt-0.5 block text-xs text-slate-500">{p.time}</span>}
+                  </div>
                   <p className="text-[13px] font-semibold text-brand" role="cell">{p.concept}</p>
                   <p className="text-[13.5px] font-bold text-green-600" role="cell">{formatCOP(p.amount)}</p>
                   <p className="text-[13px] font-semibold text-slate-800" role="cell">{formatCOP(p.remaining)}</p>
                   <div role="cell"><MethodPill method={p.method} /></div>
-                  <p className="font-serif text-[13px] italic text-slate-600" role="cell">{p.signature}</p>
                   <div role="cell">
                     <button
                       type="button"
@@ -307,17 +318,20 @@ export default function Payments() {
         )}
       </section>
 
-      <section className="card card-shadow px-[22px] py-[18px] mobile:px-4 mobile:py-3.5" aria-labelledby="pay-closing">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div>
+      <section className="card card-shadow border-t-[3px]! border-t-orange-400! px-[22px] py-5 mobile:px-4 mobile:py-4" aria-labelledby="pay-closing">
+        <div className="-mx-[22px] -mt-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-t-[inherit] border-b border-orange-100 bg-orange-50/70 px-[22px] py-4 mobile:-mx-4 mobile:-mt-4 mobile:px-4 mobile:py-3">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-orange-50 text-orange-700"><PaymentDepositIcon size={25} /></span>
+            <div>
             <h2 id="pay-closing" className="text-[15px] font-bold text-slate-800 mobile:text-sm">
               Cierre de caja diario
             </h2>
             <p className="mt-0.5 text-[11.5px] text-slate-500">
               {formatLongDate(closingDate)} · N° {closingDocNo}
             </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
               aria-label="Fecha del cierre de caja"
@@ -351,9 +365,9 @@ export default function Payments() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-6 mobile:grid-cols-1 mobile:gap-4">
-            <div className="mobile:rounded-lg mobile:bg-slate-50 mobile:p-3">
-              <h3 className={sectionTitle}>Recaudo por doctor</h3>
+          <div className="grid grid-cols-3 gap-4 mobile:grid-cols-1 mobile:gap-3">
+            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-4 mobile:p-3">
+              <h3 className={`${sectionTitle} flex items-center gap-1.5`}><UsersIcon size={15} /> Recaudo por doctor</h3>
               {closing.byDoctor.map((d) => (
                 <div key={d.doctorId} className="mb-1.5 flex items-center justify-between">
                   <span className="flex items-center gap-2 text-[12.5px] text-slate-700">
@@ -369,8 +383,8 @@ export default function Payments() {
               </div>
             </div>
 
-            <div className="mobile:rounded-lg mobile:bg-slate-50 mobile:p-3">
-              <h3 className={sectionTitle}>Recaudo por método</h3>
+            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-4 mobile:p-3">
+              <h3 className={`${sectionTitle} flex items-center gap-1.5`}><CardIcon size={15} /> Recaudo por método</h3>
               {closing.byMethod.map((m) => (
                 <div key={m.method} className="mb-1.5 flex items-center justify-between">
                   <MethodPill method={m.method} />
@@ -383,8 +397,8 @@ export default function Payments() {
               </div>
             </div>
 
-            <div className="mobile:rounded-lg mobile:bg-slate-50 mobile:p-3">
-              <h3 className={sectionTitle}>Conciliación de efectivo</h3>
+            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-4 mobile:p-3">
+              <h3 className={`${sectionTitle} flex items-center gap-1.5`}><PaymentDepositIcon size={17} /> Conciliación de efectivo</h3>
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2">
                   <span className="text-xs text-slate-500">Debería haber</span>
@@ -504,22 +518,6 @@ export default function Payments() {
                   </div>
                 </div>
 
-                <div className="print-avoid-break mt-12 grid grid-cols-2 gap-10 pt-4 text-center text-[10.5pt]">
-                  <div>
-                    <p className="min-h-[24px] font-serif text-[12pt] italic text-slate-900">{receiptPayment.signature}</p>
-                    <div className="mt-1 border-t border-slate-400 pt-2">
-                      <p className="font-bold text-slate-900">{patient.name}</p>
-                      <p className="text-[9.5pt] text-slate-500">C.C. {patient.cedula} · Firma de conformidad del paciente</p>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="min-h-[24px] text-[11pt] font-semibold text-slate-800">{account?.name ?? "García & Osorio"}</p>
-                    <div className="mt-1 border-t border-slate-400 pt-2">
-                      <p className="font-bold text-slate-900">{account?.name ?? "Administración"}</p>
-                      <p className="text-[9.5pt] text-slate-500">{account?.roleLabel ?? "Clínica Odontológica"} · Emitido por</p>
-                    </div>
-                  </div>
-                </div>
               </div>
             ) : (
               <div>

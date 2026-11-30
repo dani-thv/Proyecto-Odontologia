@@ -1,9 +1,10 @@
 import type {
-  Appointment, AppointmentInput, Patient, PendingPatient, Payment, Reminder, TreatmentPlan,
+  Appointment, AppointmentInput, Patient, PendingPatient, Payment, Reminder, TreatmentPlan, Treatment, TreatmentInput, AppointmentStatus, PlanProgress,
 } from "@/types";
 
 export interface ClinicData {
   patients: Patient[];
+  treatments?: Treatment[];
   appointments: Appointment[];
   pending: PendingPatient[];
   plans: TreatmentPlan[];
@@ -16,6 +17,11 @@ export interface ClinicData {
  */
 export interface ClinicRepository {
   load(): Promise<ClinicData>;
+  saveTreatment(input: TreatmentInput, id?: string): Promise<Treatment>;
+  archiveTreatment(id: string): Promise<void>;
+  restoreTreatment(id: string): Promise<Treatment>;
+  updatePlan(id: string, input: PlanProgress): Promise<TreatmentPlan>;
+  updateAppointmentStatus(id: string, status: AppointmentStatus): Promise<Appointment>;
   loadAppointments(): Promise<Appointment[]>;
   loadPending(): Promise<PendingPatient[]>;
   loadReminders(): Promise<Reminder[]>;

@@ -11,6 +11,7 @@ export interface StatusStyle {
 }
 
 export const STATUS: Record<AppointmentStatus, StatusStyle> = {
+  attended: { label: "Atendida", badge: "badge-confirmed", bg: "#e4f8f4", border: "#0f766e", text: "#115e59" },
   confirmed: { label: "Confirmada", badge: "badge-confirmed", bg: "#eafaf1", border: "#22c55e", text: "#15803d" },
   pending: { label: "Pendiente", badge: "badge-pending", bg: "#eaf4fc", border: "#0284c7", text: "#0369a1" },
   urgent: { label: "Urgente", badge: "badge-urgent", bg: "#fef0f0", border: "#ef4444", text: "#b91c1c" },

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { AppointmentInput, DoctorId, PendingPatient } from "@/types";
+import type { AppointmentInput, DoctorId, Patient, PendingPatient } from "@/types";
 import { useClinic } from "@/state/ClinicContext";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useToast } from "@/components/Toast";
 import { messageOf } from "@/api/http";
 import Modal from "@/components/Modal";
-import { DEMO_TODAY } from "@/data/demo";
+import { useClinicClock } from "@/hooks/useClinicClock";
 import { DAY_NAMES, addDays, parseISODate, startOfWeek, weekdayIndex } from "@/utils/dates";
 import { formatTime } from "@/utils/format";
 import { validateAppointment } from "@/utils/schedule";
@@ -18,25 +18,25 @@ import { SLOTS } from "./layout";
 
 type Editor =
   | { mode: "create"; draft: Partial<AppointmentInput>; fromPendingId?: string }
-  | { mode: "edit"; id: string };
-
-const TODAY_WEEK = startOfWeek(DEMO_TODAY);
+  | { mode: "edit"; id: string; draft?: Partial<AppointmentInput> };
 
 export default function Agenda() {
-  const { appointments, pending, patients, addAppointment, updateAppointment, removeAppointment } = useClinic();
+  const { today } = useClinicClock();
+  const { appointments, pending, patients, addAppointment, updateAppointment, removeAppointment, addPatient } = useClinic();
   const isMobile = useIsMobile();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
 
-  const [weekStart, setWeekStart] = useState(TODAY_WEEK);
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(weekdayIndex(today) === 6 ? addDays(today, 1) : today));
   const [doctorId, setDoctorId] = useState<DoctorId>("carlos");
-  const [selectedDate, setSelectedDate] = useState(DEMO_TODAY);
+  const [selectedDate, setSelectedDate] = useState(today);
   const [pendingSheetOpen, setPendingSheetOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const movingAppointments = useRef(new Set<string>());
 
   const weekDates = useMemo(() => Array.from({ length: 6 }, (_, i) => addDays(weekStart, i)), [weekStart]);
   const activeDate = weekDates.includes(selectedDate) ? selectedDate : weekDates[0]!;
-  const defaultDate = isMobile ? activeDate : weekDates.includes(DEMO_TODAY) ? DEMO_TODAY : weekDates[0]!;
+  const defaultDate = isMobile ? activeDate : weekDates.includes(today) ? today : weekDates[0]!;
   const visible = useMemo(() => appointments.filter((a) => a.doctorId === doctorId), [appointments, doctorId]);
 
   const openNew = useCallback(
@@ -58,8 +58,8 @@ export default function Agenda() {
     setSelectedDate(next);
   };
   const goToday = () => {
-    setWeekStart(TODAY_WEEK);
-    setSelectedDate(DEMO_TODAY);
+    setWeekStart(startOfWeek(weekdayIndex(today) === 6 ? addDays(today, 1) : today));
+    setSelectedDate(today);
   };
 
   const openCreateAt = (date: string, slotIndex: number) => {
@@ -78,41 +78,47 @@ export default function Agenda() {
 
   const label = (date: string) => `${DAY_NAMES[weekdayIndex(date)]} ${parseISODate(date).getDate()}`;
 
-  const dropPending = async (p: PendingPatient, date: string, hour: number, min: number) => {
-    const input: AppointmentInput = {
-      patientId: p.patientId, patient: p.name, treatment: p.treatment, doctorId,
-      date, startHour: hour, startMin: min, durationMin: 60, status: "confirmed",
-    };
-    const problem = validateAppointment(input, appointments);
-    if (problem) return toast(problem, "error");
-    try {
-      await addAppointment(input, p.id);
-      toast(`¡${p.name} agendado para el ${label(date)} a las ${formatTime(hour, min)}!`);
-    } catch (e) {
-      toast(messageOf(e), "error");
-    }
+  const dropPending = (p: PendingPatient, date: string, hour: number, min: number) => {
+    setEditor({
+      mode: "create", fromPendingId: p.id,
+      draft: { patientId: p.patientId, patient: p.name, treatment: p.treatment, doctorId, date, startHour: hour, startMin: min },
+    });
   };
 
   const moveAppointment = async (id: string, date: string, hour: number, min: number) => {
     const current = appointments.find((a) => a.id === id);
-    if (!current) return;
+    if (!current || movingAppointments.current.has(id)) return;
+    if (current.status === "attended") return toast("Deshaz la asistencia antes de mover esta cita.", "error");
+    if (current.date === date && current.startHour === hour && current.startMin === min) return;
+    if (!patients.some((patient) => patient.id === current.patientId)) {
+      setEditor({ mode: "edit", id, draft: { date, startHour: hour, startMin: min } });
+      return;
+    }
     const { id: _id, ...rest } = current;
     const input: AppointmentInput = { ...rest, date, startHour: hour, startMin: min };
     const problem = validateAppointment(input, appointments, id);
     if (problem) return toast(problem, "error");
+    movingAppointments.current.add(id);
     try {
       await updateAppointment(id, input);
       toast(`Cita reubicada a ${label(date)} a las ${formatTime(hour, min)}`);
     } catch (e) {
       toast(messageOf(e), "error");
+    } finally {
+      movingAppointments.current.delete(id);
     }
   };
 
   const editing = editor?.mode === "edit" ? appointments.find((a) => a.id === editor.id) : undefined;
   const closeEditor = () => setEditor(null);
+  const createPatientForAppointment = async (input: Omit<Patient, "id">) => {
+    const patient = await addPatient(input);
+    toast(`Paciente ${patient.name} registrado`);
+    return patient;
+  };
 
   return (
-    <div className="fade-in flex h-full w-full flex-col">
+    <div className="flex h-full w-full flex-col">
       {isMobile ? (
         <MobileAgenda
           weekStart={weekStart} weekDates={weekDates} selectedDate={activeDate} onSelectDate={setSelectedDate}
@@ -120,6 +126,7 @@ export default function Agenda() {
           pendingCount={pending.length} onOpenPending={() => setPendingSheetOpen(true)}
           onPrevWeek={() => shiftWeek(-7)} onNextWeek={() => shiftWeek(7)}
           onNew={openNew} onCreateAt={openCreateAt} onEdit={(id) => setEditor({ mode: "edit", id })}
+          onMove={moveAppointment}
         />
       ) : (
         <DesktopAgenda
@@ -148,9 +155,12 @@ export default function Agenda() {
           initial={editor.draft}
           patients={patients}
           appointments={appointments}
+          onCreatePatient={createPatientForAppointment}
           onClose={closeEditor}
           onSave={async (input) => {
-            await addAppointment(input, editor.fromPendingId);
+            const source = pending.find((patient) => patient.id === editor.fromPendingId);
+            const fromPendingId = source?.patientId && source.patientId !== input.patientId ? undefined : source?.id;
+            await addAppointment(input, fromPendingId);
             toast(`Cita programada para ${input.patient}`);
             closeEditor();
           }}
@@ -161,9 +171,10 @@ export default function Agenda() {
         <AppointmentFormModal
           mode="edit"
           editId={editing.id}
-          initial={editing}
+          initial={{ ...editing, ...editor.draft }}
           patients={patients}
           appointments={appointments}
+          onCreatePatient={createPatientForAppointment}
           onClose={closeEditor}
           onSave={async (input) => {
             await updateAppointment(editing.id, input);

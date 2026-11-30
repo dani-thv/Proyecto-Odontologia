@@ -1,6 +1,6 @@
 import type { DragEvent } from "react";
 import type { PendingPatient } from "@/types";
-import { DEMO_TODAY } from "@/data/demo";
+import { useClinicClock } from "@/hooks/useClinicClock";
 import { formatRelative } from "@/utils/dates";
 import { telHref, whatsappHref } from "@/utils/format";
 import { PhoneIcon } from "@/components/icons";
@@ -16,6 +16,7 @@ interface Props {
 }
 
 export default function PendingList({ pending, variant, onReschedule, rescheduleLabel, onDragStart, onDragEnd }: Props) {
+  const { today } = useClinicClock();
   if (pending.length === 0) {
     return <p className="px-2.5 py-8 text-center text-[13px] text-slate-400">No hay pacientes pendientes por reagendar</p>;
   }
@@ -37,7 +38,7 @@ export default function PendingList({ pending, variant, onReschedule, reschedule
             <p className="mb-2 flex items-center gap-1.5 text-[11.5px] text-slate-500">
               <PhoneIcon size={13} /> {p.phone}
             </p>
-            <p className="mb-2.5 text-[11px] text-slate-400">{formatRelative(p.requestedOn, DEMO_TODAY)}</p>
+            <p className="mb-2.5 text-[11px] text-slate-400">{formatRelative(p.requestedOn, today)}</p>
             <button
               type="button"
               className="btn-blue w-full justify-center rounded-[7px] py-2 text-[12.5px]"
@@ -58,7 +59,7 @@ export default function PendingList({ pending, variant, onReschedule, reschedule
         <li key={p.id} className="rounded-[10px] border border-l-4 border-slate-200 border-l-green-600 bg-white px-4 py-3.5 shadow-sm">
           <div className="mb-1 flex items-start justify-between">
             <h3 className="text-sm font-bold text-slate-800">{p.name}</h3>
-            <span className="text-[11px] text-slate-400">{formatRelative(p.requestedOn, DEMO_TODAY)}</span>
+            <span className="text-[11px] text-slate-400">{formatRelative(p.requestedOn, today)}</span>
           </div>
           <p className="mb-2 text-[12.5px] text-slate-500">{p.treatment}</p>
           <p className="mb-3 flex items-center gap-1.5 text-xs text-slate-600"><PhoneIcon size={13} /> {p.phone}</p>

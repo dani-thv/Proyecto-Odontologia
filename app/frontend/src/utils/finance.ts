@@ -33,7 +33,6 @@ export interface DailyClosingItem {
   doctorName: string;
   method: PaymentMethod;
   amount: number;
-  signature: string;
 }
 
 export interface DailyClosing {
@@ -82,7 +81,6 @@ export function dailyClosing(plans: TreatmentPlan[], patients: Patient[], date: 
         doctorName: doc.name,
         method: pay.method,
         amount: pay.amount,
-        signature: pay.signature,
       });
     }
   }

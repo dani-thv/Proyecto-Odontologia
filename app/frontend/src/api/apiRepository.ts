@@ -1,5 +1,5 @@
 import type {
-  Appointment, AppointmentInput, Patient, PendingPatient, Payment, Reminder, TreatmentPlan,
+  Appointment, AppointmentInput, Patient, PendingPatient, Payment, Reminder, TreatmentPlan, Treatment,
 } from "@/types";
 import { request } from "./http";
 import type { ClinicData, ClinicRepository } from "./repository";
@@ -33,13 +33,10 @@ const savePaymentTime = (paymentId: string, time: string) => {
 const toPatient = ({ id, name, cedula, doctorId, phone, lastVisit }: PatientDto): Patient => ({
   id, name, cedula, doctorId, phone, lastVisit,
 });
-const toPlan = ({ id, patientId, concept, totalCost, payments }: PlanDto): TreatmentPlan => {
+const toPlan = ({ totalPaid: _paid, pending: _pending, payments, ...plan }: PlanDto): TreatmentPlan => {
   const times = loadPaymentTimes();
   return {
-    id,
-    patientId,
-    concept,
-    totalCost,
+    ...plan,
     payments: payments.map((p) => {
       const time = p.time ?? times[p.id];
       return time ? { ...p, time } : p;
@@ -58,15 +55,26 @@ export function createApiRepository(): ClinicRepository {
     loadReminders,
 
     async load(): Promise<ClinicData> {
-      const [patients, appointments, pending, plans, reminders] = await Promise.all([
+      const [patients, appointments, pending, plans, reminders, treatments] = await Promise.all([
         request<PatientDto[]>("/api/patients"),
         loadAppointments(),
         loadPending(),
         request<PlanDto[]>("/api/treatment-plans"),
         loadReminders(),
+        request<Treatment[]>("/api/treatments"),
       ]);
-      return { patients: patients.map(toPatient), appointments, pending, plans: plans.map(toPlan), reminders };
+      return { patients: patients.map(toPatient), appointments, pending, plans: plans.map(toPlan), reminders, treatments };
     },
+
+    saveTreatment: (input, id) => request<Treatment>(id ? `/api/treatments/${id}` : "/api/treatments", {
+      method: id ? "PUT" : "POST", body: input,
+    }),
+    archiveTreatment: (id) => request<void>(`/api/treatments/${id}`, { method: "DELETE" }),
+    restoreTreatment: (id) => request<Treatment>(`/api/treatments/${id}/restore`, { method: "POST" }),
+    updatePlan: async (id, input) => toPlan(await request<PlanDto>(`/api/treatment-plans/${id}`, { method: "PATCH", body: input })),
+    updateAppointmentStatus: (id, status) => request<Appointment>(`/api/appointments/${id}/status`, {
+      method: "PATCH", body: { status },
+    }),
 
     addAppointment: (input: AppointmentInput, fromPendingId?: string) =>
       request<Appointment>(

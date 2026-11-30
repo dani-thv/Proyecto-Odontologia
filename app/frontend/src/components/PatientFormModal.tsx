@@ -1,31 +1,35 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import type { DoctorId, Patient } from "@/types";
-import { DOCTORS } from "@/constants/doctors";
+import AppointmentDoctorPicker from "@/screens/agenda/AppointmentDoctorPicker";
 import { ApiError, messageOf } from "@/api/http";
 import { formatCedula, formatPhone } from "@/utils/format";
 import Modal from "./Modal";
 import Field from "./Field";
+import { IdCardIcon, PhoneIcon, UserIcon } from "./icons";
 
 interface Props {
   existing: Patient[];
+  initialName?: string;
+  initialDoctorId?: DoctorId;
   onSave: (patient: Omit<Patient, "id">) => Promise<void>;
   onClose: () => void;
 }
 
 type Errors = Partial<Record<"name" | "cedula" | "phone", string>>;
 
-export default function PatientFormModal({ existing, onSave, onClose }: Props) {
-  const [name, setName] = useState("");
+export default function PatientFormModal({ existing, initialName = "", initialDoctorId = "carlos", onSave, onClose }: Props) {
+  const [name, setName] = useState(initialName);
   const [cedula, setCedula] = useState("");
   const [phone, setPhone] = useState("");
-  const [doctorId, setDoctorId] = useState<DoctorId>("carlos");
+  const [doctorId, setDoctorId] = useState<DoctorId>(initialDoctorId);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const next: Errors = {};
     const cedulaDigits = cedula.replace(/\D/g, "");
     if (name.trim().length < 3) next.name = "Escribe el nombre completo del paciente.";
@@ -56,13 +60,17 @@ export default function PatientFormModal({ existing, onSave, onClose }: Props) {
     }
   };
 
+  const close = () => {
+    if (!saving) onClose();
+  };
+
   return (
     <Modal
       title="Nuevo paciente"
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+          <button type="button" className="btn-ghost" onClick={close} disabled={saving}>Cancelar</button>
           <button type="submit" form="patient-form" className="btn-orange" disabled={saving}>
             {saving ? "Guardando…" : "Guardar paciente"}
           </button>
@@ -75,22 +83,16 @@ export default function PatientFormModal({ existing, onSave, onClose }: Props) {
             {formError}
           </p>
         )}
-        <Field label="Nombre completo *" error={errors.name}>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej: Ana María Pérez" autoComplete="off" />
+        <Field label="Nombre completo *" error={errors.name} prefix={<UserIcon size={16} className="mx-1 text-brand" />}>
+          <input className="input pl-9!" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej: Ana María Pérez" autoComplete="off" />
         </Field>
-        <Field label="Cédula *" error={errors.cedula}>
-          <input className="input" inputMode="numeric" value={cedula} onChange={(e) => setCedula(e.target.value)} placeholder="1.032.458.771" autoComplete="off" />
+        <Field label="Cédula *" error={errors.cedula} prefix={<IdCardIcon size={16} className="mx-1 text-violet-700" />}>
+          <input className="input pl-9!" inputMode="numeric" value={cedula} onChange={(e) => setCedula(e.target.value)} placeholder="1.032.458.771" autoComplete="off" />
         </Field>
-        <Field label="Teléfono *" error={errors.phone} hint="Se usa para llamar y escribir por WhatsApp.">
-          <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="310 452 8814" autoComplete="off" />
+        <Field label="Teléfono *" error={errors.phone} hint="Se usa para llamar y escribir por WhatsApp." prefix={<PhoneIcon size={16} className="mx-1 text-emerald-700" />}>
+          <input className="input pl-9!" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="310 452 8814" autoComplete="off" />
         </Field>
-        <Field label="Doctor asignado">
-          <select className="input" value={doctorId} onChange={(e) => setDoctorId(e.target.value as DoctorId)}>
-            {DOCTORS.map((d) => (
-              <option key={d.id} value={d.id}>{d.label}</option>
-            ))}
-          </select>
-        </Field>
+        <AppointmentDoctorPicker label="Doctor asignado" value={doctorId} onChange={setDoctorId} disabled={saving} openUp />
       </form>
     </Modal>
   );

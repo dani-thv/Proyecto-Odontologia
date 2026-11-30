@@ -1,4 +1,4 @@
-export type AppointmentStatus = "confirmed" | "pending" | "urgent" | "cancelled";
+export type AppointmentStatus = "confirmed" | "pending" | "urgent" | "cancelled" | "attended";
 
 export type DoctorId = "carlos" | "liliana";
 
@@ -23,10 +23,11 @@ export interface Patient {
 
 export interface Appointment {
   id: string;
-  /** null cuando se agenda a alguien que aún no es paciente registrado. */
+  /** null en citas antiguas sin un paciente vinculado. */
   patientId: string | null;
   patient: string;
   treatment: string;
+  planId?: string | null;
   doctorId: DoctorId;
   /** Fecha ISO (YYYY-MM-DD). */
   date: string;
@@ -59,10 +60,36 @@ export interface Payment {
   concept: string;
   amount: number;
   method: PaymentMethod;
-  signature: string;
+}
+
+export type TreatmentFrequency = "single" | "weekly" | "monthly";
+export interface TreatmentInput {
+  name: string;
+  basePrice: number | null;
+  defaultDurationMin: number;
+  frequency: TreatmentFrequency;
+  sessionsPerPeriod: number;
+  durationCount: number | null;
+  durationUnit: "weeks" | "months" | null;
+}
+export interface Treatment extends TreatmentInput {
+  id: string;
+  active: boolean;
+}
+
+export type PlanStatus = "active" | "paused" | "completed";
+export interface PlanProgress {
+  status: PlanStatus;
+  estimatedSessions?: number;
 }
 
 export interface TreatmentPlan {
+  treatmentId?: string;
+  startsOn?: string;
+  estimatedEnd?: string;
+  estimatedSessions?: number;
+  sessionMinutes?: number;
+  status?: PlanStatus;
   id: string;
   patientId: string;
   concept: string;
@@ -82,7 +109,9 @@ export interface UserAccount {
   id: string;
   username: string;
   name: string;
+  cedula: string;
   role: UserRole;
   roleLabel: string;
   initials: string;
+  photo?: string | null;
 }

@@ -9,7 +9,8 @@ import siteConfiguration from '../.figma/make/site.json' with { type: 'json' }
 const apiProxy = {
   '/api': {
     target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080',
-    changeOrigin: true,
+    // Preserve the browser's host for same-origin requests through this proxy.
+    changeOrigin: false,
     configure: (proxy: any) => {
       proxy.on('error', (_err: any, _req: any, res: any) => {
         if (!res.headersSent && typeof res.writeHead === 'function') {

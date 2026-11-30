@@ -1,16 +1,16 @@
-import { useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useClinic } from "@/state/ClinicContext";
 import { useAccount } from "@/state/AccountContext";
 import { useToast } from "@/components/Toast";
 import { messageOf } from "@/api/http";
-import { useIsMobile } from "@/hooks/useIsMobile";
-import { DEMO_TODAY } from "@/data/demo";
+import { useClinicClock } from "@/hooks/useClinicClock";
 import { DOCTORS, doctorById } from "@/constants/doctors";
-import { addDays, formatLongDate } from "@/utils/dates";
+import { addDays, formatLongDate, weekdayIndex } from "@/utils/dates";
 import { formatTime, whatsappHref } from "@/utils/format";
 import { toMinutes } from "@/utils/schedule";
 import StatusBadge from "@/components/StatusBadge";
+import ClinicLogo from "@/components/ClinicLogo";
 import { CheckIcon, PlusIcon } from "@/components/icons";
 
 interface StatCardProps {
@@ -25,7 +25,7 @@ interface StatCardProps {
 
 function StatCard({ value, valueColor, dotColor, aside, asideColor = "text-slate-500", title, caption }: StatCardProps) {
   return (
-    <div className="card card-shadow relative px-5 py-[18px] mobile:px-3.5 mobile:py-3">
+    <div className="card card-shadow clinic-stat relative px-5 py-[18px] mobile:px-3.5 mobile:py-3">
       <span aria-hidden="true" className={`absolute right-3 top-3 size-2 rounded-full ${dotColor}`} />
       <div className="flex items-baseline gap-1.5">
         <span className={`text-3xl font-extrabold leading-none mobile:text-2xl ${valueColor}`}>{value}</span>
@@ -38,33 +38,40 @@ function StatCard({ value, valueColor, dotColor, aside, asideColor = "text-slate
 }
 
 export default function Dashboard() {
+  const { today, hour } = useClinicClock();
   const { appointments, patients, reminders, confirmReminder, dismissReminder } = useClinic();
-  const account = useAccount();
-  const isMobile = useIsMobile();
+  const { account } = useAccount();
   const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.showReminders) {
+      const frame = requestAnimationFrame(() => document.getElementById("reminders-section")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }));
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [location.key, location.state]);
   const toast = useToast();
   const run = (action: Promise<unknown>) => action.catch((e) => toast(messageOf(e), "error"));
 
   const stats = useMemo(() => {
-    const tomorrow = addDays(DEMO_TODAY, 1);
+    const tomorrow = addDays(today, weekdayIndex(today) === 5 ? 2 : 1);
     const active = appointments.filter((a) => a.status !== "cancelled");
-    const today = active
-      .filter((a) => a.date === DEMO_TODAY)
+    const todayAppointments = active
+      .filter((a) => a.date === today)
       .sort((a, b) => toMinutes(a.startHour, a.startMin) - toMinutes(b.startHour, b.startMin));
     const tomorrowAppts = active.filter((a) => a.date === tomorrow);
-    const byDoctor = DOCTORS.map((d) => ({ name: d.name, count: today.filter((a) => a.doctorId === d.id).length }))
+    const byDoctor = DOCTORS.map((d) => ({ name: d.name, count: todayAppointments.filter((a) => a.doctorId === d.id).length }))
       .filter((d) => d.count > 0)
       .map((d) => `${d.name} (${d.count})`)
       .join(" · ");
     return {
-      today,
-      urgent: today.filter((a) => a.status === "urgent").length,
+      today: todayAppointments,
+      urgent: todayAppointments.filter((a) => a.status === "urgent").length,
       byDoctor,
       tomorrowTotal: tomorrowAppts.length,
       tomorrowConfirmed: tomorrowAppts.filter((a) => a.status === "confirmed").length,
-      toConfirm: active.filter((a) => a.status === "pending" && a.date >= DEMO_TODAY).length,
+      toConfirm: active.filter((a) => a.status === "pending" && a.date >= today).length,
     };
-  }, [appointments]);
+  }, [appointments, today]);
 
   const reminderRows = reminders.flatMap((r) => {
     const appointment = appointments.find((a) => a.id === r.appointmentId);
@@ -75,25 +82,24 @@ export default function Dashboard() {
   const newAppointment = () => navigate("/agenda?nueva=1");
 
   return (
-    <div className="fade-in w-full mobile:pb-5">
-      <div className="mb-5 flex w-full flex-wrap items-center justify-between gap-2 mobile:mb-3.5">
+    <div className="w-full mobile:pb-5">
+      <div className="clinic-welcome">
+        <ClinicLogo className="clinic-welcome-mark" />
         <div>
-          <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-slate-800 mobile:text-xl">
-            ¡Buenos días, {account.name}!
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500 mobile:text-[13px]">
-            Hoy hay <strong className="font-bold text-slate-800">{stats.today.length} {stats.today.length === 1 ? "cita" : "citas"}</strong> programadas
+          <h2>
+            ¡{hour < 12 && hour >= 5 ? "Buenos días" : hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches"}, {account?.name}!
+          </h2>
+          <p>
+            Hoy hay <strong>{stats.today.length} {stats.today.length === 1 ? "cita" : "citas"}</strong> programadas
           </p>
         </div>
-        {!isMobile && (
           <button type="button" className="btn-orange shrink-0" onClick={newAppointment}>
             <PlusIcon size={14} strokeWidth={2.5} />
             Nueva cita
           </button>
-        )}
       </div>
 
-      <div className="mb-6 grid w-full grid-cols-4 gap-4 max-[1024px]:grid-cols-2 mobile:mb-4 mobile:gap-2.5">
+      <div className="mb-6 grid w-full grid-cols-4 gap-4 max-[1024px]:grid-cols-[repeat(2,minmax(0,1fr))] mobile:mb-4 mobile:gap-2.5">
         <StatCard
           value={stats.today.length} valueColor="text-brand" dotColor="bg-brand"
           aside={stats.urgent > 0 ? `${stats.urgent} urgente${stats.urgent > 1 ? "s" : ""}` : undefined} asideColor="text-red-600 font-semibold"
@@ -101,7 +107,7 @@ export default function Dashboard() {
         />
         <StatCard
           value={stats.tomorrowConfirmed} valueColor="text-green-600" dotColor="bg-green-600"
-          aside={`de ${stats.tomorrowTotal}`} title="Confirmadas" caption="Para mañana"
+          aside={`de ${stats.tomorrowTotal}`} title="Confirmadas" caption="Próxima jornada"
         />
         <StatCard
           value={stats.toConfirm} valueColor="text-amber-600" dotColor="bg-amber-500"
@@ -113,12 +119,12 @@ export default function Dashboard() {
         />
       </div>
 
-      <div className="grid w-full grid-cols-[1fr_360px] gap-5 max-[1024px]:grid-cols-1 mobile:gap-3.5">
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_360px] gap-5 max-[1024px]:grid-cols-[minmax(0,1fr)] mobile:gap-3.5">
         <section className="card card-shadow overflow-hidden" aria-labelledby="dash-today">
           <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4 mobile:px-3.5 mobile:py-3">
             <div>
               <h2 id="dash-today" className="text-[15.5px] font-bold text-slate-800 mobile:text-[14.5px]">Citas del día</h2>
-              <p className="mt-px text-[11px] text-slate-500">{formatLongDate(DEMO_TODAY)}</p>
+              <p className="mt-px text-[11px] text-slate-500">{formatLongDate(today)}</p>
             </div>
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-500">
               {stats.today.length} citas
@@ -145,9 +151,9 @@ export default function Dashboard() {
           </footer>
         </section>
 
-        <section className="card card-shadow overflow-hidden self-start" aria-labelledby="dash-reminders">
+        <section id="reminders-section" className="card card-shadow overflow-hidden self-start" aria-labelledby="dash-reminders">
           <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4 mobile:px-3.5 mobile:py-3">
-            <h2 id="dash-reminders" className="text-[15.5px] font-bold text-slate-800 mobile:text-[14.5px]">Recordatorios de mañana</h2>
+            <h2 id="dash-reminders" className="text-[15.5px] font-bold text-slate-800 mobile:text-[14.5px]">Recordatorios de la próxima jornada</h2>
             <span className="text-[11.5px] font-bold text-brand">{remindersLeft} pendientes</span>
           </header>
           {reminderRows.length === 0 ? (
@@ -159,7 +165,7 @@ export default function Dashboard() {
                 return (
                 <li
                   key={reminder.id}
-                  className={`flex items-center justify-between gap-2.5 rounded-lg border border-slate-200 px-3 py-2.5 transition-colors ${
+                  className={`flex items-center justify-between gap-2.5 rounded-lg border border-slate-200 px-3 py-2.5 transition-colors mobile:flex-wrap ${
                     reminder.status === "confirmed" ? "bg-green-50" : "bg-white"
                   }`}
                 >
@@ -213,12 +219,6 @@ export default function Dashboard() {
         </section>
       </div>
 
-      {isMobile && (
-        <button type="button" className="fab-btn" onClick={newAppointment} aria-label="Nueva cita">
-          <PlusIcon size={15} strokeWidth={2.8} />
-          <span>Nueva cita</span>
-        </button>
-      )}
     </div>
   );
 }

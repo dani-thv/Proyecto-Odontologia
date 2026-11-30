@@ -1,7 +1,7 @@
+import { clinicTime } from "@/hooks/useClinicClock";
+import { treatmentEstimate } from "@/utils/treatments";
+import { createDemoData } from "@/data/currentDemo";
 import type { Appointment, Patient, PendingPatient, Reminder, TreatmentPlan } from "@/types";
-import { SEED_PATIENTS } from "@/data/patients";
-import { SEED_APPOINTMENTS, SEED_PENDING, SEED_REMINDERS } from "@/data/appointments";
-import { SEED_PLANS } from "@/data/plans";
 import { toHHMM } from "@/utils/dates";
 import { makeId } from "@/utils/id";
 import type { ClinicData, ClinicRepository } from "./repository";
@@ -13,6 +13,7 @@ export interface LocalRepository extends ClinicRepository {
 
 const copyData = (d: ClinicData): ClinicData => ({
   patients: [...d.patients],
+  treatments: [...(d.treatments ?? [])],
   appointments: [...d.appointments],
   pending: [...d.pending],
   plans: d.plans.map((p) => ({ ...p, payments: [...p.payments] })),
@@ -23,13 +24,7 @@ const byRequestedOn = (a: PendingPatient, b: PendingPatient) => a.requestedOn.lo
 
 /** Repositorio en memoria con los datos de ejemplo. Se pierde al recargar la página. */
 export function createLocalRepository(seed?: Partial<ClinicData>): LocalRepository {
-  let state: ClinicData = copyData({
-    patients: seed?.patients ?? SEED_PATIENTS,
-    appointments: seed?.appointments ?? SEED_APPOINTMENTS,
-    pending: seed?.pending ?? SEED_PENDING,
-    plans: seed?.plans ?? SEED_PLANS,
-    reminders: seed?.reminders ?? SEED_REMINDERS,
-  });
+  let state = copyData({ ...createDemoData(clinicTime().today), ...seed });
 
   const snapshot = () => copyData({ ...state, pending: [...state.pending].sort(byRequestedOn) });
 
@@ -39,6 +34,46 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
     loadAppointments: async () => [...state.appointments],
     loadPending: async () => snapshot().pending,
     loadReminders: async () => [...state.reminders],
+
+    async saveTreatment(input, id) {
+      if (state.treatments?.some((t) => t.id !== id && t.name.toLowerCase() === input.name.toLowerCase())) {
+        throw new Error("Ya existe un tratamiento con ese nombre.");
+      }
+      const saved = { ...input, id: id ?? makeId("treatment"),
+        active: state.treatments?.find((t) => t.id === id)?.active ?? true };
+      state.treatments = [...(state.treatments ?? []).filter((t) => t.id !== id), saved];
+      return saved;
+    },
+    async archiveTreatment(id) {
+      state.treatments = state.treatments?.map((t) => t.id === id ? { ...t, active: false } : t);
+    },
+    async restoreTreatment(id) {
+      const treatment = state.treatments?.find((t) => t.id === id);
+      if (!treatment) throw new Error("Tratamiento no encontrado.");
+      const restored = { ...treatment, active: true };
+      state.treatments = state.treatments?.map((t) => t.id === id ? restored : t);
+      return restored;
+    },
+    async updatePlan(id, input) {
+      const previous = state.plans.find((plan) => plan.id === id);
+      if (!previous) throw new Error("Tratamiento no encontrado.");
+      const plan = { ...previous, ...input };
+      state.plans = state.plans.map((p) => p.id === id ? plan : p);
+      return plan;
+    },
+    async updateAppointmentStatus(id, status) {
+      const appointment = state.appointments.find((a) => a.id === id);
+      if (!appointment) throw new Error("Cita no encontrada.");
+      const now = clinicTime();
+      const start = `${String(appointment.startHour).padStart(2, "0")}:${String(appointment.startMin).padStart(2, "0")}`;
+      if (status === "attended" && (appointment.status === "cancelled"
+          || `${appointment.date}T${start}` > `${now.today}T${now.time}`)) {
+        throw new Error("Solo puedes marcar como atendida una cita vigente que ya inició.");
+      }
+      const updated = { ...appointment, status };
+      state.appointments = state.appointments.map((a) => a.id === id ? updated : a);
+      return updated;
+    },
 
     async addAppointment(input, fromPendingId) {
       const appointment: Appointment = { ...input, id: makeId("apt") };
@@ -50,8 +85,12 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
       return appointment;
     },
     async updateAppointment(id, input) {
+      const previous = state.appointments.find((a) => a.id === id);
       const updated: Appointment = { ...input, id };
       state.appointments = state.appointments.map((a) => (a.id === id ? updated : a));
+      if (previous && previous.doctorId !== updated.doctorId) {
+        state.patients = state.patients.map((p) => p.id === updated.patientId ? { ...p, doctorId: updated.doctorId } : p);
+      }
       return updated;
     },
     async removeAppointment(id) {
@@ -63,7 +102,7 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
       if (!reminder) return;
       state.reminders = state.reminders.map((r): Reminder => (r.id === id ? { ...r, status: "confirmed" } : r));
       state.appointments = state.appointments.map((a) =>
-        a.id === reminder.appointmentId ? { ...a, status: "confirmed" } : a,
+        a.id === reminder.appointmentId && a.status !== "attended" ? { ...a, status: "confirmed" } : a,
       );
     },
     async dismissReminder(id) {
@@ -76,11 +115,23 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
       return patient;
     },
     async addPlan(input) {
-      const plan: TreatmentPlan = { ...input, id: makeId("plan"), payments: [] };
+      const treatment = state.treatments?.find((t) => t.id === input.treatmentId && t.active);
+      if (input.treatmentId && (!treatment || !input.startsOn)) throw new Error("Selecciona un tratamiento activo y una fecha de inicio.");
+      const schedule: Pick<TreatmentPlan, "estimatedEnd" | "estimatedSessions" | "sessionMinutes"> = treatment && input.startsOn
+        ? { ...treatmentEstimate(treatment, input.startsOn), sessionMinutes: treatment.defaultDurationMin }
+        : {};
+      const plan: TreatmentPlan = { ...input, ...schedule,
+        estimatedEnd: input.estimatedEnd ?? schedule.estimatedEnd,
+        estimatedSessions: input.estimatedSessions ?? schedule.estimatedSessions, id: makeId("plan"), payments: [], status: "active" };
       state.plans = [...state.plans, plan];
       return plan;
     },
     async addPayment(planId, input) {
+      const current = state.plans.find((plan) => plan.id === planId);
+      if (!current) throw new Error("Tratamiento no encontrado.");
+      if (input.amount <= 0 || input.amount > current.totalCost - current.payments.reduce((total, p) => total + p.amount, 0)) {
+        throw new Error("El monto debe ser positivo y no superar el saldo pendiente.");
+      }
       let updated: TreatmentPlan | undefined;
       const time = input.time ?? toHHMM(new Date());
       state.plans = state.plans.map((plan) => {

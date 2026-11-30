@@ -1,11 +1,12 @@
+import PatientTreatments from "@/components/PatientTreatments";
 import { useMemo, useState } from "react";
 import type { Patient } from "@/types";
 import { useClinic } from "@/state/ClinicContext";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useToast } from "@/components/Toast";
-import { DEMO_TODAY } from "@/data/demo";
+import { useClinicClock } from "@/hooks/useClinicClock";
 import { doctorById } from "@/constants/doctors";
-import { formatCOP, initialsOf, telHref, whatsappHref } from "@/utils/format";
+import { formatCOP, telHref, whatsappHref } from "@/utils/format";
 import { formatShortDate } from "@/utils/dates";
 import { patientBalance } from "@/utils/finance";
 import { nextAppointment } from "@/utils/patients";
@@ -30,6 +31,7 @@ const FILTERS: { id: BalanceFilter; label: string; dot: string; ring: string; co
 const TABLE_COLS = "grid-cols-[2.2fr_1.2fr_1.1fr_1.1fr_1.1fr_90px]";
 
 export default function Patients() {
+  const { today } = useClinicClock();
   const { patients, plans, appointments, addPatient } = useClinic();
   const isMobile = useIsMobile();
   const toast = useToast();
@@ -42,10 +44,12 @@ export default function Patients() {
   const rows: Row[] = useMemo(
     () =>
       patients.map((p) => {
-        const next = nextAppointment(appointments, p.id, DEMO_TODAY);
-        return { ...p, balance: patientBalance(plans, p.id), nextAppt: next ? next.date : null };
+        const next = nextAppointment(appointments, p.id, today);
+        const lastAttended = appointments.filter((a) => a.patientId === p.id && a.status === "attended")
+          .reduce((last, a) => a.date > last ? a.date : last, p.lastVisit ?? "");
+        return { ...p, lastVisit: lastAttended || null, balance: patientBalance(plans, p.id), nextAppt: next ? next.date : null };
       }),
-    [patients, plans, appointments],
+    [patients, plans, appointments, today],
   );
 
   const counts = {
@@ -74,12 +78,12 @@ export default function Patients() {
     p.balance === 0 ? (
       <span className="inline-flex rounded-md bg-green-50 px-2.5 py-[3px] text-xs font-semibold text-green-600">Al día</span>
     ) : (
-      <span className="text-[13px] font-bold text-red-600">{formatCOP(p.balance)}</span>
+      <span className="text-[13px] font-bold tabular-nums text-red-600">{formatCOP(p.balance)}</span>
     );
 
   return (
-    <div className="fade-in w-full mobile:pb-6">
-      <div className="mb-[18px] flex w-full flex-wrap items-center justify-between gap-3 mobile:mb-3">
+    <div className="w-full mobile:pb-6">
+      <div className="clinic-toolbar mb-[18px] flex w-full flex-wrap items-center justify-between gap-3 mobile:mb-3">
         <div className="relative min-w-[280px] max-w-[380px] flex-1 mobile:min-w-full mobile:max-w-full">
           <SearchIcon size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -91,11 +95,9 @@ export default function Patients() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        {!isMobile && (
-          <button type="button" className="btn-orange" onClick={() => setCreating(true)}>
-            <PlusIcon size={13} strokeWidth={2.5} /> Nuevo paciente
-          </button>
-        )}
+        <button type="button" className="btn-orange shrink-0" onClick={() => setCreating(true)}>
+          <PlusIcon size={13} strokeWidth={2.5} /> Nuevo paciente
+        </button>
       </div>
 
       <div className="mb-4 flex w-full items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Filtrar por saldo">
@@ -126,7 +128,7 @@ export default function Patients() {
             <li key={p.id} className="card card-shadow rounded-xl px-4 py-3.5" onClick={() => setSelectedId(p.id)}>
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <PersonAvatar initials={initialsOf(p.name)} size={38} />
+                  <PersonAvatar patientId={p.id} size={38} />
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-bold leading-tight text-slate-800">{p.name}</h3>
                     <p className="mt-0.5 text-[11.5px] text-slate-500">
@@ -156,11 +158,11 @@ export default function Patients() {
                 </div>
               </dl>
 
-              <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+              <div className="flex flex-wrap items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
                 <a href={telHref(p.phone)} className="flex items-center gap-1.5 text-xs font-semibold text-brand no-underline">
                   <PhoneIcon size={13} /> {p.phone}
                 </a>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <a href={whatsappHref(p.phone)} target="_blank" rel="noreferrer" className="btn-ghost rounded-md px-2 py-1 text-[11px] text-green-600 no-underline">
                     💬 WhatsApp
                   </a>
@@ -186,7 +188,7 @@ export default function Patients() {
             filtered.map((p) => (
               <div key={p.id} className={`tbl-row ${TABLE_COLS}`} role="row">
                 <div className="flex items-center gap-3" role="cell">
-                  <PersonAvatar initials={initialsOf(p.name)} />
+                  <PersonAvatar patientId={p.id} />
                   <div>
                     <p className="text-[13.5px] font-bold text-slate-800">{p.name}</p>
                     <p className="text-[11.5px] text-slate-400">{p.cedula} · {doctorById(p.doctorId).name}</p>
@@ -231,7 +233,7 @@ export default function Patients() {
           }
         >
           <div className="mb-1.5 flex items-center gap-3.5">
-            <PersonAvatar initials={initialsOf(selected.name)} size={48} solid />
+            <PersonAvatar patientId={selected.id} size={48} />
             <div>
               <h3 className="text-base font-extrabold text-slate-800">{selected.name}</h3>
               <p className="text-[12.5px] text-slate-500">C.C. {selected.cedula}</p>
@@ -259,6 +261,8 @@ export default function Patients() {
             </div>
           </dl>
 
+          <PatientTreatments key={selected.id} patient={selected} />
+
           <div
             className={`rounded-lg border px-3.5 py-3 ${
               selected.balance === 0 ? "border-green-200 bg-green-50 text-green-600" : "border-red-200 bg-red-50 text-red-600"
@@ -274,12 +278,6 @@ export default function Patients() {
 
       {creating && <PatientFormModal existing={patients} onSave={handleCreate} onClose={() => setCreating(false)} />}
 
-      {isMobile && (
-        <button type="button" className="fab-btn" onClick={() => setCreating(true)} aria-label="Nuevo paciente">
-          <PlusIcon size={15} strokeWidth={2.8} />
-          <span>Nuevo paciente</span>
-        </button>
-      )}
     </div>
   );
 }

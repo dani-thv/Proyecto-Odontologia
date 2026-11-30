@@ -2,8 +2,8 @@ import { useClinic } from "@/state/ClinicContext";
 import { ToothIcon } from "./icons";
 
 /** Pantalla completa mientras se cargan los datos o si el servidor no responde. */
-export default function ConnectionScreen() {
-  const { status, error, retry, continueInDemoMode } = useClinic();
+export default function ConnectionScreen({ onDemo }: { onDemo: () => void }) {
+  const { status, error, retry } = useClinic();
 
   return (
     <div className="flex h-dvh w-screen items-center justify-center bg-surface p-4">
@@ -27,7 +27,7 @@ export default function ConnectionScreen() {
             </p>
             <div className="mt-5 flex flex-col gap-2">
               <button type="button" className="btn-blue justify-center py-2.5" onClick={retry}>Reintentar</button>
-              <button type="button" className="btn-ghost justify-center py-2.5" onClick={continueInDemoMode}>
+              <button type="button" className="btn-ghost justify-center py-2.5" onClick={onDemo}>
                 Continuar en modo demostración
               </button>
               <p className="text-[11.5px] text-slate-400">

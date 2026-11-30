@@ -3,7 +3,7 @@ import type { DragEvent, KeyboardEvent } from "react";
 import type { Appointment, DoctorId, PendingPatient } from "@/types";
 import { DOCTORS } from "@/constants/doctors";
 import { STATUS, STATUS_ORDER } from "@/constants/status";
-import { DEMO_TODAY } from "@/data/demo";
+import { useClinicClock } from "@/hooks/useClinicClock";
 import { DAY_NAMES, formatWeekRange, parseISODate } from "@/utils/dates";
 import { formatTime } from "@/utils/format";
 import { OPEN_HOUR } from "@/utils/schedule";
@@ -33,6 +33,7 @@ interface Props {
 }
 
 export default function DesktopAgenda(props: Props) {
+  const { today } = useClinicClock();
   const {
     weekStart, weekDates, doctorId, onDoctorChange, appointments, pending,
     onPrevWeek, onNextWeek, onToday, onNew, onCreateAt, onEdit, onReschedule, onMove, onDropPending,
@@ -127,11 +128,11 @@ export default function DesktopAgenda(props: Props) {
           </button>
         </div>
 
-        <div className="card card-shadow flex flex-1 flex-col overflow-hidden">
+        <div className="card card-shadow clinic-feature-panel flex flex-1 flex-col overflow-hidden">
           <div className="grid shrink-0 border-b border-slate-200 bg-white" style={{ gridTemplateColumns: gridColumns }}>
             <div className="border-r border-slate-200" />
             {weekDates.map((date, i) => {
-              const isToday = date === DEMO_TODAY;
+              const isToday = date === today;
               return (
                 <div key={date} className={`px-2 py-3 text-center ${i < 5 ? "border-r border-slate-200" : ""} ${isToday ? "bg-brand" : ""}`}>
                   <p className={`mb-1 text-xs font-semibold ${isToday ? "text-white/85" : "text-slate-400"}`}>{DAY_NAMES[i]}</p>
@@ -156,7 +157,7 @@ export default function DesktopAgenda(props: Props) {
                 return (
                   <div
                     key={date}
-                    className={`relative ${i < 5 ? "border-r border-slate-200" : ""} ${date === DEMO_TODAY ? "bg-brand/[0.02]" : "bg-white"}`}
+                    className={`relative ${i < 5 ? "border-r border-slate-200" : ""} ${date === today ? "bg-brand/[0.02]" : "bg-white"}`}
                     style={{ minWidth: 140 }}
                   >
                     {SLOTS.map((s) => {
@@ -168,7 +169,7 @@ export default function DesktopAgenda(props: Props) {
                           key={s.index}
                           className={`border-b border-slate-100 transition-colors ${
                             closed ? CLOSED_BG : "cursor-pointer"
-                          } ${isOver ? "bg-brand/10 outline-2 -outline-offset-2 outline-dashed outline-brand" : ""}`}
+                          } ${isOver ? "bg-brand/20 outline-2 -outline-offset-2 outline-dashed outline-brand" : ""}`}
                           style={{ height: SLOT_H }}
                           title={closed ? "Fuera del horario de atención" : "Haz clic para agendar una cita o arrastra un widget aquí"}
                           onDragOver={(e) => {
@@ -193,7 +194,7 @@ export default function DesktopAgenda(props: Props) {
                           role="button"
                           tabIndex={0}
                           aria-label={`${a.patient}, ${a.treatment || "sin tratamiento"}, ${formatTime(a.startHour, a.startMin)}, ${st.label}. Enter para editar`}
-                          draggable
+                          draggable={a.status !== "attended"}
                           onDragStart={(e) => { e.stopPropagation(); onApptDragStart(e, a); }}
                           onDragEnd={endDrag}
                           onClick={(e) => { e.stopPropagation(); onEdit(a.id); }}

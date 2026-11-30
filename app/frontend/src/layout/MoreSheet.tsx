@@ -1,6 +1,9 @@
+import { CardIcon } from "@/components/icons";
 import type { UserAccount } from "@/types";
+import { Link } from "react-router-dom";
 import Modal from "@/components/Modal";
-import { ClockIcon, LogOutIcon } from "@/components/icons";
+import AccountAvatar from "@/components/AccountAvatar";
+import { ChevronRightIcon, ClockIcon, LogOutIcon } from "@/components/icons";
 
 interface Props {
   account: UserAccount;
@@ -16,20 +19,18 @@ export default function MoreSheet({ account, onLogout, onClose }: Props) {
 
   return (
     <Modal variant="sheet" title="García Osorio" subtitle="Clínica Odontológica" onClose={onClose}>
-      <p className="text-xs font-bold uppercase tracking-wide text-slate-600">Sesión activa</p>
-
-      <div className="flex items-center gap-3 rounded-[10px] border border-brand/20 bg-brand-soft p-3">
-        <span
-          aria-hidden="true"
-          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-bold text-white shadow-sm"
-        >
-          {account.initials}
-        </span>
+      <Link to="/perfil" aria-label="Mi perfil" onClick={onClose} className="flex items-center gap-3 rounded-[10px] border border-brand/20 bg-brand-soft p-3">
+        <AccountAvatar account={account} size={40} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14px] font-bold text-slate-800">{account.name}</p>
-          <p className="truncate text-xs font-semibold text-brand">{account.roleLabel}</p>
+          <p className="text-xs font-semibold text-brand">Mi perfil</p>
         </div>
-      </div>
+        <ChevronRightIcon className="shrink-0 text-brand" size={16} />
+      </Link>
+
+      <Link to="/pagos" onClick={onClose} className="mt-3 flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-bold text-navy">
+        <CardIcon size={18} /> Pagos
+      </Link>
 
       <button
         type="button"
