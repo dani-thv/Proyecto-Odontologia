@@ -1,6 +1,7 @@
 package co.graciaosorio.clinica.domain;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,6 +44,39 @@ public class TreatmentPlan {
     @OneToMany(mappedBy = "plan", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("paidOn ASC, id ASC")
     private List<Payment> payments = new ArrayList<>();
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "treatment_id")
+    private Treatment treatment;
+    @Column(name = "starts_on")
+    private LocalDate startsOn;
+    @Column(name = "estimated_end")
+    private LocalDate estimatedEnd;
+    @Column(name = "estimated_sessions")
+    private Integer estimatedSessions;
+    @Column(name = "session_minutes")
+    private Integer sessionMinutes;
+    private String status = "active";
+
+    public void schedule(Treatment treatment, LocalDate startsOn, LocalDate estimatedEnd, int sessions) {
+        this.treatment = treatment;
+        this.startsOn = startsOn;
+        this.estimatedEnd = estimatedEnd;
+        this.estimatedSessions = sessions;
+        this.sessionMinutes = treatment.getDefaultDurationMin();
+    }
+
+    public void updateProgress(String status, Integer estimatedSessions) {
+        this.status = status;
+        if (estimatedSessions != null) this.estimatedSessions = estimatedSessions;
+    }
+
+    public Treatment getTreatment() { return treatment; }
+    public LocalDate getStartsOn() { return startsOn; }
+    public LocalDate getEstimatedEnd() { return estimatedEnd; }
+    public Integer getEstimatedSessions() { return estimatedSessions; }
+    public Integer getSessionMinutes() { return sessionMinutes; }
+    public String getStatus() { return status; }
 
     protected TreatmentPlan() {
     }

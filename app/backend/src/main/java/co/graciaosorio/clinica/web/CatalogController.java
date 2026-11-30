@@ -106,9 +106,15 @@ public class CatalogController {
     }
 
     @DeleteMapping("/treatments/{id}")
-    @Operation(summary = "Elimina un tratamiento del catálogo")
+    @Operation(summary = "Archiva un tratamiento del catálogo")
     public ResponseEntity<Void> deleteTreatment(@PathVariable String id) {
         catalog.deleteTreatment(Formats.id(id, "tratamiento"));
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/treatments/{id}/restore")
+    @Operation(summary = "Desarchiva un tratamiento del catálogo")
+    public TreatmentDto restoreTreatment(@PathVariable String id) {
+        return catalog.restoreTreatment(Formats.id(id, "tratamiento"));
     }
 }

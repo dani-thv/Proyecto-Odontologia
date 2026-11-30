@@ -38,13 +38,56 @@ class ApiIntegrationTest {
 
     @Autowired
     MockMvc mvc;
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired
+    co.graciaosorio.clinica.service.AccountService accounts;
+
+    @Test
+    void loginCreatesUsableSessionAndLogoutClosesIt() throws Exception {
+        String staffPassword = "Staff-test-account-123";
+        jdbc.update("UPDATE user_account SET password_hash = ? WHERE id = ?", "production-reset-required", "usr-merlin");
+        accounts.initializeProductionPasswords("Admin-test-account-123", staffPassword);
+        var login = mvc.perform(post("/api/auth/login")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"Merlin\",\"password\":\"" + staffPassword + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        var session = (org.springframework.mock.web.MockHttpSession) login.getRequest().getSession(false);
+        mvc.perform(get("/api/patients").session(session)).andExpect(status().isOk());
+        mvc.perform(delete("/api/auth/session").session(session)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/patients")).andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions perform(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute("accountId", "usr-admin");
+        session.setAttribute("accountRole", "admin");
+        return mvc.perform(request.session(session).with(
+                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()));
+    }
+
+    @Test
+    void rejectsAnonymousReadsAndWritesWithoutCsrf() throws Exception {
+        mvc.perform(get("/api/patients")).andExpect(status().isUnauthorized());
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute("accountId", "usr-merlin");
+        session.setAttribute("accountRole", "secretaria");
+        mvc.perform(get("/api/patients").session(session)).andExpect(status().isOk());
+        mvc.perform(post("/api/patients").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/doctors").session(session).with(
+                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isForbidden());
+    }
 
     private ResultActions postJson(String url, String body) throws Exception {
-        return mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body));
+        return perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions putJson(String url, String body) throws Exception {
-        return mvc.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(body));
+        return perform(put(url).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private static String appointment(String patientId, String patient, String doctorId, String date, int hour,
@@ -60,10 +103,10 @@ class ApiIntegrationTest {
 
     @Test
     void listsDoctorsInTabOrderAndTreatments() throws Exception {
-        mvc.perform(get("/api/doctors")).andExpect(status().isOk())
+        perform(get("/api/doctors")).andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", contains("carlos", "liliana")))
                 .andExpect(jsonPath("$[1].label", is("Dra. Liliana – Odontopediatría")));
-        mvc.perform(get("/api/treatments")).andExpect(status().isOk())
+        perform(get("/api/treatments")).andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(10)));
     }
 
@@ -90,14 +133,14 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.name", is("Dra. Marina Gil")));
 
         // Desactivar
-        mvc.perform(patch("/api/doctors/marina/status").contentType(MediaType.APPLICATION_JSON).content("{\"active\": false}"))
+        perform(patch("/api/doctors/marina/status").contentType(MediaType.APPLICATION_JSON).content("{\"active\": false}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active", is(false)));
 
         // Lista normal no lo incluye
-        mvc.perform(get("/api/doctors")).andExpect(jsonPath("$[*].id", contains("carlos", "liliana")));
+        perform(get("/api/doctors")).andExpect(jsonPath("$[*].id", contains("carlos", "liliana")));
         // Lista con all=true sí lo incluye
-        mvc.perform(get("/api/doctors").param("all", "true")).andExpect(jsonPath("$", hasSize(3)));
+        perform(get("/api/doctors").param("all", "true")).andExpect(jsonPath("$", hasSize(3)));
     }
 
     @Test
@@ -115,20 +158,20 @@ class ApiIntegrationTest {
                 """).andExpect(status().isConflict());
 
         // Actualizar
-        mvc.perform(put("/api/treatments/1").contentType(MediaType.APPLICATION_JSON).content("""
+        perform(put("/api/treatments/1").contentType(MediaType.APPLICATION_JSON).content("""
                 {"name": "Limpieza Profunda con Ultrasonido", "basePrice": 280000, "defaultDurationMin": 60}
                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name", is("Limpieza Profunda con Ultrasonido")));
 
         // Eliminar
-        mvc.perform(delete("/api/treatments/1")).andExpect(status().isNoContent());
-        mvc.perform(get("/api/treatments/1")).andExpect(status().isNotFound());
+        perform(delete("/api/treatments/1")).andExpect(status().isNoContent());
+        perform(get("/api/treatments/1")).andExpect(status().isOk()).andExpect(jsonPath("$.active", is(false)));
     }
 
     @Test
     void generatesReceiptJsonAndHtml() throws Exception {
-        mvc.perform(get("/api/payments/1/receipt"))
+        perform(get("/api/payments/1/receipt"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.receiptNumber", is("RC-00001")))
                 .andExpect(jsonPath("$.amount", is(200000)))
@@ -139,7 +182,7 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.balanceAfterPayment", is(650000)))
                 .andExpect(jsonPath("$.whatsappShareUrl", containsString("wa.me")));
 
-        mvc.perform(get("/api/payments/1/receipt/html"))
+        perform(get("/api/payments/1/receipt/html"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(content().string(containsString("RECIBO DE CAJA")))
@@ -149,24 +192,24 @@ class ApiIntegrationTest {
 
     @Test
     void includesWhatsappUrlInRemindersAndPending() throws Exception {
-        mvc.perform(get("/api/reminders"))
+        perform(get("/api/reminders"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].whatsappUrl", containsString("https://wa.me/573187762200")))
                 .andExpect(jsonPath("$[0].patientName", is("Sofía Mendoza Arango")));
 
-        mvc.perform(get("/api/appointments/pending-reschedule"))
+        perform(get("/api/appointments/pending-reschedule"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].whatsappUrl", containsString("https://wa.me/573027714410")))
-                .andExpect(jsonPath("$[0].name", is("María Fernanda López")));
+                .andExpect(jsonPath("$[0].whatsappUrl", containsString("https://wa.me/573045538012")))
+                .andExpect(jsonPath("$[0].name", is("Juliana Restrepo Ocampo")));
     }
 
     // ── Pacientes ──
 
     @Test
     void listsPatientsWithBalancesFromTheView() throws Exception {
-        mvc.perform(get("/api/patients")).andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(16)));
-        mvc.perform(get("/api/patients").param("q", "valentina"))
+        perform(get("/api/patients")).andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(26)));
+        perform(get("/api/patients").param("q", "valentina"))
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].name", is("Valentina Cruz Salcedo")))
                 .andExpect(jsonPath("$[0].cedula", is("1.075.312.445")))
@@ -176,13 +219,13 @@ class ApiIntegrationTest {
 
     @Test
     void filtersPatientsByBalanceAndSearchesByCedula() throws Exception {
-        mvc.perform(get("/api/patients").param("balance", "pendiente"))
+        perform(get("/api/patients").param("balance", "pendiente"))
                 .andExpect(jsonPath("$", hasSize(6)));
-        mvc.perform(get("/api/patients").param("balance", "al-dia"))
-                .andExpect(jsonPath("$", hasSize(10)));
-        mvc.perform(get("/api/patients").param("q", "79.654"))
+        perform(get("/api/patients").param("balance", "al-dia"))
+                .andExpect(jsonPath("$", hasSize(20)));
+        perform(get("/api/patients").param("q", "79.654"))
                 .andExpect(jsonPath("$[0].name", is("Jorge Sánchez Duque")));
-        mvc.perform(get("/api/patients").param("balance", "xyz")).andExpect(status().isBadRequest());
+        perform(get("/api/patients").param("balance", "xyz")).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -229,23 +272,23 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.name", is("Esteban G. Mora")))
                 .andExpect(jsonPath("$.doctorId", is("liliana")));
 
-        mvc.perform(delete("/api/patients/16")).andExpect(status().isNoContent());
-        mvc.perform(get("/api/patients/16")).andExpect(status().isNotFound());
+        perform(delete("/api/patients/16")).andExpect(status().isNoContent());
+        perform(get("/api/patients/16")).andExpect(status().isNotFound());
         // Valentina tiene tratamiento y pagos: no se puede borrar.
-        mvc.perform(delete("/api/patients/3")).andExpect(status().isConflict());
-        mvc.perform(get("/api/patients/abc")).andExpect(status().isBadRequest());
+        perform(delete("/api/patients/3")).andExpect(status().isConflict());
+        perform(get("/api/patients/abc")).andExpect(status().isBadRequest());
     }
 
     // ── Citas ──
 
     @Test
     void listsAppointmentsByRangeAndDoctor() throws Exception {
-        mvc.perform(get("/api/appointments")).andExpect(jsonPath("$", hasSize(20)));
-        mvc.perform(get("/api/appointments").param("from", "2026-09-18").param("to", "2026-09-18"))
+        perform(get("/api/appointments")).andExpect(jsonPath("$", hasSize(20)));
+        perform(get("/api/appointments").param("from", "2026-09-18").param("to", "2026-09-18"))
                 .andExpect(jsonPath("$", hasSize(8)))
                 .andExpect(jsonPath("$[0].startHour", is(8)))
                 .andExpect(jsonPath("$[0].status", is("confirmed")));
-        mvc.perform(get("/api/appointments").param("from", "2026-09-14").param("to", "2026-09-19")
+        perform(get("/api/appointments").param("from", "2026-09-14").param("to", "2026-09-19")
                         .param("doctorId", "carlos"))
                 .andExpect(jsonPath("$", hasSize(16)));
     }
@@ -329,28 +372,31 @@ class ApiIntegrationTest {
 
     @Test
     void changesStatusAndChecksConflictWhenReactivating() throws Exception {
-        mvc.perform(patch("/api/appointments/9/status").contentType(MediaType.APPLICATION_JSON)
+        perform(patch("/api/appointments/9/status").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\": \"cancelled\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status", is("cancelled")));
+        // Mueve la segunda cita fuera del horario antes de probar la reactivación.
+        putJson("/api/appointments/10", appointment("4", "Mateo Herrera Ríos", "carlos", "2026-09-18", 15, 0, 60, "confirmed"))
+                .andExpect(status().isOk());
         // Alguien toma el horario liberado
         postJson("/api/appointments", appointment(null, "Otro", "carlos", "2026-09-18", 8, 0, 60, "confirmed"))
                 .andExpect(status().isCreated());
         // Reactivar la cancelada ahora choca
-        mvc.perform(patch("/api/appointments/9/status").contentType(MediaType.APPLICATION_JSON)
+        perform(patch("/api/appointments/9/status").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\": \"confirmed\"}"))
                 .andExpect(status().isConflict());
     }
 
     @Test
     void deletesAnAppointmentAndItsReminder() throws Exception {
-        mvc.perform(get("/api/reminders")).andExpect(jsonPath("$", hasSize(4)));
-        mvc.perform(delete("/api/appointments/17")).andExpect(status().isNoContent());
-        mvc.perform(get("/api/appointments/17")).andExpect(status().isNotFound());
+        perform(get("/api/reminders")).andExpect(jsonPath("$", hasSize(4)));
+        perform(delete("/api/appointments/17")).andExpect(status().isNoContent());
+        perform(get("/api/appointments/17")).andExpect(status().isNotFound());
     }
 
     @Test
     void schedulingFromPendingListRemovesThePatientFromIt() throws Exception {
-        mvc.perform(get("/api/appointments/pending-reschedule"))
+        perform(get("/api/appointments/pending-reschedule"))
                 .andExpect(jsonPath("$", hasSize(4)))
                 .andExpect(jsonPath("$[0].name", is("Juliana Restrepo Ocampo")))
                 .andExpect(jsonPath("$[0].requestedOn", is("2026-09-15")));
@@ -359,14 +405,14 @@ class ApiIntegrationTest {
                 appointment("16", "Esteban Gutiérrez Mora", "carlos", "2026-09-18", 16, 0, 60, "confirmed"))
                 .andExpect(status().isCreated());
 
-        mvc.perform(get("/api/appointments/pending-reschedule")).andExpect(jsonPath("$", hasSize(3)));
+        perform(get("/api/appointments/pending-reschedule")).andExpect(jsonPath("$", hasSize(3)));
     }
 
     // ── Pagos ──
 
     @Test
     void listsTreatmentPlansWithDerivedTotals() throws Exception {
-        mvc.perform(get("/api/treatment-plans").param("patientId", "3"))
+        perform(get("/api/treatment-plans").param("patientId", "3"))
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].concept", is("Extracción molar")))
                 .andExpect(jsonPath("$[0].totalCost", is(850000)))
@@ -380,7 +426,7 @@ class ApiIntegrationTest {
     @Test
     void registersAPaymentAndTheBalanceDrops() throws Exception {
         postJson("/api/treatment-plans/1/payments", """
-                {"date": "2026-09-18", "amount": 150000, "method": "Efectivo", "signature": "V. Cruz"}
+                {"date": "2026-09-18", "amount": 150000, "method": "Efectivo"}
                 """)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.totalPaid", is(650000)))
@@ -389,13 +435,13 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.payments[3].concept", is("Abono – Extracción molar")))
                 .andExpect(jsonPath("$.payments[3].id", notNullValue()));
 
-        mvc.perform(get("/api/patients/3")).andExpect(jsonPath("$.balance", is(200000)));
+        perform(get("/api/patients/3")).andExpect(jsonPath("$.balance", is(200000)));
     }
 
     @Test
     void usesTodayWhenNoPaymentDateIsGiven() throws Exception {
         postJson("/api/treatment-plans/4/payments", """
-                {"amount": 75000, "method": "Datáfono", "signature": "C. Pinto"}
+                {"amount": 75000, "method": "Datáfono"}
                 """)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.pending", is(0)))
@@ -406,18 +452,17 @@ class ApiIntegrationTest {
     @Test
     void rejectsPaymentsAboveThePendingBalance() throws Exception {
         postJson("/api/treatment-plans/1/payments", """
-                {"amount": 350001, "method": "Efectivo", "signature": "V. Cruz"}
+                {"amount": 350001, "method": "Efectivo"}
                 """)
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.detail", is("El abono no puede superar el saldo pendiente ($ 350.000).")));
         postJson("/api/treatment-plans/1/payments", """
-                {"amount": 0, "method": "Efectivo", "signature": ""}
+                {"amount": 0, "method": "Efectivo"}
                 """)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors.amount", notNullValue()))
-                .andExpect(jsonPath("$.errors.signature", notNullValue()));
+                .andExpect(jsonPath("$.errors.amount", notNullValue()));
         postJson("/api/treatment-plans/1/payments", """
-                {"amount": 1000, "method": "Bitcoin", "signature": "V"}
+                {"amount": 1000, "method": "Bitcoin"}
                 """).andExpect(status().isBadRequest());
     }
 
@@ -428,68 +473,67 @@ class ApiIntegrationTest {
                 """)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.pending", is(600000)));
-        mvc.perform(get("/api/patients/1")).andExpect(jsonPath("$.balance", is(600000)));
+        perform(get("/api/patients/1")).andExpect(jsonPath("$.balance", is(600000)));
     }
 
     // ── Reportes ──
 
     @Test
     void computesTheDailyCashClosing() throws Exception {
-        mvc.perform(get("/api/cash-closing").param("date", "2026-09-18"))
+        perform(get("/api/cash-closing").param("date", "2026-09-18"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total", is(1380000)))
                 .andExpect(jsonPath("$.expectedCash", is(760000)))
                 .andExpect(jsonPath("$.byDoctor[?(@.doctorId=='liliana')].amount", contains(500000)))
                 .andExpect(jsonPath("$.byDoctor[?(@.doctorId=='carlos')].amount", contains(880000)))
                 .andExpect(jsonPath("$.byMethod[?(@.method=='Datáfono')].amount", contains(320000)));
-        mvc.perform(get("/api/cash-closing").param("date", "2026-01-01"))
+        perform(get("/api/cash-closing").param("date", "2026-01-01"))
                 .andExpect(jsonPath("$.total", is(0)));
     }
 
     @Test
     void summarizesTheDashboard() throws Exception {
-        mvc.perform(get("/api/dashboard/summary").param("today", "2026-09-18"))
+        perform(get("/api/dashboard/summary").param("today", "2026-09-18"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.appointmentsToday", is(8)))
                 .andExpect(jsonPath("$.urgentToday", is(1)))
-                .andExpect(jsonPath("$.byDoctor[?(@.doctorId=='carlos')].count", contains(6)))
+                .andExpect(jsonPath("$.byDoctor[?(@.doctorId=='carlos')].count", contains(7)))
                 .andExpect(jsonPath("$.tomorrowTotal", is(4)))
                 .andExpect(jsonPath("$.tomorrowConfirmed", is(0)))
                 .andExpect(jsonPath("$.toConfirm", is(6)))
-                .andExpect(jsonPath("$.patients", is(16)));
+                .andExpect(jsonPath("$.patients", is(26)));
     }
 
     // ── Recordatorios ──
 
     @Test
     void confirmingAReminderConfirmsTheAppointment() throws Exception {
-        mvc.perform(post("/api/reminders/1/confirm"))
+        perform(post("/api/reminders/1/confirm"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("confirmed")))
                 .andExpect(jsonPath("$.appointmentId", is("17")));
-        mvc.perform(get("/api/appointments/17")).andExpect(jsonPath("$.status", is("confirmed")));
-        mvc.perform(get("/api/dashboard/summary").param("today", "2026-09-18"))
+        perform(get("/api/appointments/17")).andExpect(jsonPath("$.status", is("confirmed")));
+        perform(get("/api/dashboard/summary").param("today", "2026-09-18"))
                 .andExpect(jsonPath("$.tomorrowConfirmed", is(1)));
     }
 
     @Test
     void dismissingAReminderKeepsTheAppointment() throws Exception {
-        mvc.perform(delete("/api/reminders/3")).andExpect(status().isNoContent());
-        mvc.perform(get("/api/reminders")).andExpect(jsonPath("$", hasSize(3)));
-        mvc.perform(get("/api/appointments/19")).andExpect(status().isOk());
-        mvc.perform(post("/api/reminders/999/confirm")).andExpect(status().isNotFound());
+        perform(delete("/api/reminders/3")).andExpect(status().isNoContent());
+        perform(get("/api/reminders")).andExpect(jsonPath("$", hasSize(3)));
+        perform(get("/api/appointments/19")).andExpect(status().isOk());
+        perform(post("/api/reminders/999/confirm")).andExpect(status().isNotFound());
     }
 
     @Test
-    void exposesHealthAndOpenApi() throws Exception {
-        mvc.perform(get("/api/health")).andExpect(jsonPath("$.status", is("ok")));
-        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.info.title", is("API Clínica Gracia & Osorio")));
+    void exposesHealthAndBlocksOpenApi() throws Exception {
+        perform(get("/api/health")).andExpect(jsonPath("$.status", is("ok")));
+        perform(get("/v3/api-docs")).andExpect(status().isForbidden());
     }
 
     @Test
     void sendsCorsHeadersForTheLocalFrontend() throws Exception {
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/patients")
+        perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/patients")
                         .header("Origin", "http://localhost:8443")
                         .header("Access-Control-Request-Method", "POST"))
                 .andExpect(status().isOk())

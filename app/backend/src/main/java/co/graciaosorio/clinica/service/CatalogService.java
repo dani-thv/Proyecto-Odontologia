@@ -87,7 +87,9 @@ public class CatalogService {
         if (treatments.existsByNameIgnoreCase(name)) {
             throw ApiException.conflict("Ya existe un tratamiento con el nombre '" + name + "'.");
         }
-        Treatment saved = treatments.save(new Treatment(name, req.basePrice(), req.defaultDurationMin()));
+        Treatment saved = new Treatment(name, req.basePrice(), req.defaultDurationMin());
+        applySchedule(saved, req);
+        treatments.save(saved);
         return Mappers.toDto(saved);
     }
 
@@ -100,6 +102,7 @@ public class CatalogService {
             throw ApiException.conflict("Ya existe un tratamiento con el nombre '" + name + "'.");
         });
         treatment.update(name, req.basePrice(), req.defaultDurationMin());
+        applySchedule(treatment, req);
         return Mappers.toDto(treatment);
     }
 
@@ -107,6 +110,30 @@ public class CatalogService {
     public void deleteTreatment(Long id) {
         Treatment treatment = treatments.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Tratamiento", id));
-        treatments.delete(treatment);
+        treatment.archive();
+    }
+
+    @Transactional
+    public TreatmentDto restoreTreatment(Long id) {
+        Treatment treatment = treatments.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Tratamiento", id));
+        treatment.restore();
+        return Mappers.toDto(treatment);
+    }
+
+    private static void applySchedule(Treatment treatment, TreatmentRequest req) {
+        String frequency = req.frequency() == null ? "single" : req.frequency();
+        if ("single".equals(frequency)) {
+            treatment.schedule(frequency, 1, null, null);
+            return;
+        }
+        String unit = req.durationUnit();
+        if (("weekly".equals(frequency) || "monthly".equals(frequency))
+                && req.sessionsPerPeriod() != null && req.durationCount() != null && unit != null
+                && ("months".equals(unit) || ("weeks".equals(unit) && "weekly".equals(frequency)))) {
+            treatment.schedule(frequency, req.sessionsPerPeriod(), req.durationCount(), unit);
+            return;
+        }
+        throw ApiException.unprocessable("Indica una duración y una frecuencia compatibles.");
     }
 }

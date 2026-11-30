@@ -22,6 +22,12 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/auth/**")
+                .allowedOriginPatterns(allowedOriginPatterns)
+                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                .allowedHeaders("Content-Type", "Accept", "X-CSRF-TOKEN")
+                .allowCredentials(true)
+                .maxAge(3600);
         registry.addMapping("/api/**")
                 .allowedOriginPatterns(allowedOriginPatterns)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
@@ -32,7 +38,7 @@ public class WebConfig implements WebMvcConfigurer {
     /** Reloj inyectable: las pruebas lo reemplazan por uno fijo. */
     @Bean
     Clock clock() {
-        return Clock.systemDefaultZone();
+        return Clock.system(java.time.ZoneId.of("America/Bogota"));
     }
 
     @Bean

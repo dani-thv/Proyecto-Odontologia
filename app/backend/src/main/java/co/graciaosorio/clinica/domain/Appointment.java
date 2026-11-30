@@ -53,6 +53,16 @@ public class Appointment {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "plan_id")
+    private TreatmentPlan plan;
+    @Column(name = "demo_day_offset")
+    private Integer demoDayOffset;
+
+    public TreatmentPlan getPlan() { return plan; }
+    public void assignPlan(TreatmentPlan plan) { this.plan = plan; }
+    public void keepScheduledDate() { demoDayOffset = null; }
+
     public Appointment() {
     }
 

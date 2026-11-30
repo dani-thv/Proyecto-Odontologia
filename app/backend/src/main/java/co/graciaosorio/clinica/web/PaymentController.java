@@ -7,6 +7,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
+import co.graciaosorio.clinica.dto.Dtos.PlanProgressRequest;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -49,6 +51,11 @@ public class PaymentController {
     public ResponseEntity<PlanDto> create(@Valid @RequestBody PlanRequest request) {
         PlanDto created = service.create(request);
         return ResponseEntity.created(URI.create("/api/treatment-plans/" + created.id())).body(created);
+    }
+
+    @PatchMapping("/treatment-plans/{id}")
+    public PlanDto updateProgress(@PathVariable String id, @Valid @RequestBody PlanProgressRequest request) {
+        return service.updateProgress(Formats.id(id, "tratamiento"), request);
     }
 
     @PostMapping("/treatment-plans/{id}/payments")

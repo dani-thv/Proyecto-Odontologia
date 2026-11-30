@@ -31,7 +31,9 @@ public class Reminder {
 
     public void confirm() {
         this.status = ReminderStatus.CONFIRMED;
-        this.appointment.setStatus(AppointmentStatus.CONFIRMED);
+        if (appointment.getStatus() != AppointmentStatus.ATTENDED && appointment.getStatus() != AppointmentStatus.CANCELLED) {
+            appointment.setStatus(AppointmentStatus.CONFIRMED);
+        }
     }
 
     public Long getId() { return id; }

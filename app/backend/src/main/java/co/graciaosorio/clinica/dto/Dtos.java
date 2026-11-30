@@ -49,14 +49,17 @@ public final class Dtos {
     public record DoctorStatusRequest(@NotNull(message = "El estado activo es obligatorio.") Boolean active) {
     }
 
-    public record TreatmentDto(String id, String name, Long basePrice, int defaultDurationMin) {
+    public record TreatmentDto(String id, String name, Long basePrice, int defaultDurationMin,
+                               String frequency, int sessionsPerPeriod, Integer durationCount, String durationUnit, boolean active) {
     }
 
     public record TreatmentRequest(
             @NotBlank(message = "El nombre del tratamiento es obligatorio.") @Size(max = 80) String name,
             @PositiveOrZero(message = "El precio base debe ser cero o positivo.") Long basePrice,
             @Min(value = 5, message = "La duración mínima es de 5 minutos.")
-            @Max(value = 480, message = "La duración máxima es de 480 minutos.") int defaultDurationMin) {
+            @Max(value = 480, message = "La duración máxima es de 480 minutos.") int defaultDurationMin,
+            String frequency, @Min(1) @Max(3) Integer sessionsPerPeriod,
+            @Min(1) @Max(120) Integer durationCount, String durationUnit) {
     }
 
     // ── Pacientes ──
@@ -75,10 +78,10 @@ public final class Dtos {
     // ── Citas ──
     public record AppointmentDto(String id, String patientId, String patient, String treatment, String doctorId,
                                  LocalDate date, int startHour, int startMin, int durationMin,
-                                 AppointmentStatus status, String patientPhone, String whatsappUrl) {
+                                 AppointmentStatus status, String patientPhone, String whatsappUrl, String planId) {
         public AppointmentDto(String id, String patientId, String patient, String treatment, String doctorId,
                               LocalDate date, int startHour, int startMin, int durationMin, AppointmentStatus status) {
-            this(id, patientId, patient, treatment, doctorId, date, startHour, startMin, durationMin, status, null, null);
+            this(id, patientId, patient, treatment, doctorId, date, startHour, startMin, durationMin, status, null, null, null);
         }
     }
 
@@ -91,7 +94,7 @@ public final class Dtos {
             @Min(0) @Max(23) int startHour,
             @Min(0) @Max(59) int startMin,
             @Min(5) @Max(480) int durationMin,
-            @NotNull(message = "Selecciona el estado de la cita.") AppointmentStatus status) {
+            @NotNull(message = "Selecciona el estado de la cita.") AppointmentStatus status, String planId) {
     }
 
     public record StatusRequest(@NotNull(message = "Selecciona el estado.") AppointmentStatus status) {
@@ -106,8 +109,7 @@ public final class Dtos {
     }
 
     // ── Pagos y Comprobantes de Recibo ──
-    public record PaymentDto(String id, LocalDate date, String concept, long amount, PaymentMethod method,
-                             String signature) {
+    public record PaymentDto(String id, LocalDate date, String concept, long amount, PaymentMethod method) {
     }
 
     public record ReceiptDto(
@@ -127,7 +129,6 @@ public final class Dtos {
             String amountFormatted,
             String amountInWords,
             PaymentMethod method,
-            String signature,
             long totalPlanCost,
             String totalPlanCostFormatted,
             long previousBalance,
@@ -145,18 +146,22 @@ public final class Dtos {
             /* Si no se envía, se usa la fecha de hoy. */ LocalDate date,
             @Size(max = 160) String concept,
             @Positive(message = "El abono debe ser mayor a cero.") long amount,
-            @NotNull(message = "Selecciona el método de pago.") PaymentMethod method,
-            @NotBlank(message = "Registra la firma de conformidad.") @Size(max = 80) String signature) {
+            @NotNull(message = "Selecciona el método de pago.") PaymentMethod method) {
     }
 
     public record PlanDto(String id, String patientId, String concept, long totalCost, long totalPaid,
-                          long pending, List<PaymentDto> payments) {
+                          long pending, List<PaymentDto> payments, String treatmentId, LocalDate startsOn,
+                          LocalDate estimatedEnd, Integer estimatedSessions, Integer sessionMinutes, String status) {
     }
 
     public record PlanRequest(
             @NotBlank(message = "Selecciona el paciente.") String patientId,
             @NotBlank(message = "Escribe el concepto del tratamiento.") @Size(max = 120) String concept,
-            @PositiveOrZero(message = "El costo no puede ser negativo.") long totalCost) {
+            @PositiveOrZero(message = "El costo no puede ser negativo.") long totalCost,
+            String treatmentId, LocalDate startsOn, @Min(1) @Max(20000) Integer estimatedSessions, LocalDate estimatedEnd) {
+    }
+
+    public record PlanProgressRequest(@NotBlank String status, @Min(1) @Max(20000) Integer estimatedSessions) {
     }
 
     // ── Recordatorios, caja y dashboard ──

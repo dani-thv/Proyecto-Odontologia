@@ -11,7 +11,8 @@ public enum AppointmentStatus {
     CONFIRMED("confirmed"),
     PENDING("pending"),
     URGENT("urgent"),
-    CANCELLED("cancelled");
+    CANCELLED("cancelled"),
+    ATTENDED("attended");
 
     private final String value;
 

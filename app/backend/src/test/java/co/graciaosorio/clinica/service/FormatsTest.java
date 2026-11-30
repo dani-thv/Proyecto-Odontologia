@@ -40,7 +40,7 @@ class FormatsTest {
     @Test
     void generatesWhatsappUrlsWithColombiaCode() {
         String url = Formats.whatsappUrl("310 452 8814", "Hola María, tu cita está lista.");
-        assertThat(url).isEqualTo("https://wa.me/573104528814?text=Hola%20Mar%C3%ADa,%20tu%20cita%20est%C3%A1%20lista.");
+        assertThat(url).isEqualTo("https://wa.me/573104528814?text=Hola%20Mar%C3%ADa%2C%20tu%20cita%20est%C3%A1%20lista.");
         assertThat(Formats.whatsappUrl(null, "test")).isNull();
         assertThat(Formats.whatsappUrl("", "test")).isNull();
     }

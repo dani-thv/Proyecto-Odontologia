@@ -17,7 +17,7 @@ class ClinicScheduleHoursTest {
         LocalDate sunday = LocalDate.of(2026, 9, 20);
         ApiException ex = assertThrows(ApiException.class, () ->
                 ClinicSchedule.requireWithinHours(sunday, 10 * 60, 60));
-        assertEquals(422, ex.getStatusCode());
+        assertEquals(422, ex.getStatus().value());
         assertEquals("La clínica no atiende los domingos.", ex.getMessage());
     }
 
@@ -27,7 +27,7 @@ class ClinicScheduleHoursTest {
         LocalDate monday = LocalDate.of(2026, 9, 14);
         ApiException ex = assertThrows(ApiException.class, () ->
                 ClinicSchedule.requireWithinHours(monday, 7 * 60 + 30, 60));
-        assertEquals(422, ex.getStatusCode());
+        assertEquals(422, ex.getStatus().value());
         assertEquals("La clínica abre a las 08:00.", ex.getMessage());
     }
 
@@ -37,7 +37,7 @@ class ClinicScheduleHoursTest {
         LocalDate tuesday = LocalDate.of(2026, 9, 15);
         ApiException ex = assertThrows(ApiException.class, () ->
                 ClinicSchedule.requireWithinHours(tuesday, 17 * 60 + 30, 60));
-        assertEquals(422, ex.getStatusCode());
+        assertEquals(422, ex.getStatus().value());
         assertEquals("La cita termina después del cierre (18:00).", ex.getMessage());
     }
 }

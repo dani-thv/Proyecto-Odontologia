@@ -38,23 +38,18 @@ public class Payment {
     @Column(nullable = false)
     private PaymentMethod method;
 
-    @Column(nullable = false)
-    private String signature;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     protected Payment() {
     }
 
-    public Payment(TreatmentPlan plan, LocalDate paidOn, String concept, long amount, PaymentMethod method,
-                   String signature) {
+    public Payment(TreatmentPlan plan, LocalDate paidOn, String concept, long amount, PaymentMethod method) {
         this.plan = plan;
         this.paidOn = paidOn;
         this.concept = concept;
         this.amount = amount;
         this.method = method;
-        this.signature = signature;
     }
 
     @PrePersist
@@ -68,5 +63,4 @@ public class Payment {
     public String getConcept() { return concept; }
     public long getAmount() { return amount; }
     public PaymentMethod getMethod() { return method; }
-    public String getSignature() { return signature; }
 }

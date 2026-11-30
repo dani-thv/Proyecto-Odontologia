@@ -1,73 +1,123 @@
 package co.graciaosorio.clinica.web;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
+import java.io.IOException;
 import java.util.Map;
 
+import org.springframework.security.web.csrf.CsrfToken;
+
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
-import io.swagger.v3.oas.annotations.Operation;
+import co.graciaosorio.clinica.service.AccountService;
+import static co.graciaosorio.clinica.config.ApiSecurity.ACCOUNT_ID;
+import static co.graciaosorio.clinica.config.ApiSecurity.ACCOUNT_ROLE;
+import co.graciaosorio.clinica.service.AccountService.Profile;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 @RestController
 @RequestMapping("/api/auth")
-@Tag(name = "Autenticación", description = "Validación de credenciales en servidor con contraseñas hasheadas")
+@Tag(name = "Cuenta")
 public class AuthController {
+    private final AccountService accounts;
 
-    public record LoginRequest(@NotBlank String username, @NotBlank String password) {}
-
-    public record AuthResponse(String id, String username, String name, String role, String roleLabel, String initials) {}
-
-    // Contraseñas almacenadas de forma hasheada (SHA-256)
-    // Merlin: merlina1234 -> 46d03d1624c9c107beee676b701bc95462cfce6ae2862a939f5f65a12da9f1a2
-    // admin: admin1234 -> 0192023a7bbd73250516f069df18b500e87b7a66e4a2a1b9f76a8b792e62058b
-    private static final Map<String, UserRecord> USERS = Map.of(
-        "merlin", new UserRecord("usr-merlin", "Merlin", "Merlin", "secretaria", "Recepción & Caja", "M",
-            "46d03d1624c9c107beee676b701bc95462cfce6ae2862a939f5f65a12da9f1a2"),
-        "admin", new UserRecord("usr-admin", "admin", "Administrador", "admin", "Administrador", "AD",
-            "0192023a7bbd73250516f069df18b500e87b7a66e4a2a1b9f76a8b792e62058b")
-    );
-
-    private record UserRecord(String id, String username, String name, String role, String roleLabel, String initials, String passwordHash) {}
-
-    @PostMapping("/login")
-    @Operation(summary = "Valida credenciales de usuario con contraseña hasheada")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
-        if (request.username() == null || request.password() == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Credenciales requeridas"));
-        }
-
-        String usernameKey = request.username().trim().toLowerCase();
-        UserRecord user = USERS.get(usernameKey);
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Usuario o contraseña inválidos"));
-        }
-
-        String inputHash = hashPassword(request.password().trim());
-        if (!inputHash.equalsIgnoreCase(user.passwordHash())) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Usuario o contraseña inválidos"));
-        }
-
-        return ResponseEntity.ok(new AuthResponse(
-            user.id(), user.username(), user.name(), user.role(), user.roleLabel(), user.initials()
-        ));
+    public AuthController(AccountService accounts) {
+        this.accounts = accounts;
     }
 
-    private static String hashPassword(String password) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] encodedhash = digest.digest(password.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(encodedhash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-256 no disponible", e);
-        }
+    public record LoginRequest(@NotBlank @Size(max = 80) String username,
+                               @NotBlank @Size(max = 128) String password) {}
+
+    public record ProfileRequest(
+            @NotBlank @Pattern(regexp = "[A-Za-z0-9_.-]{3,40}",
+                    message = "Usa entre 3 y 40 letras, números, puntos, guiones o guiones bajos.") String username,
+            @NotBlank @Size(max = 120) String name,
+            @NotNull @Pattern(regexp = "[0-9. ]{0,30}", message = "Escribe una cédula válida.") String cedula) {}
+
+    public record PasswordRequest(@NotBlank @Size(max = 128) String currentPassword,
+                                  @NotBlank @Size(min = 12, max = 128) String newPassword) {}
+
+    @ModelAttribute
+    public void disableCache(HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+    }
+
+    @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Profile login(@Valid @RequestBody LoginRequest input, HttpServletRequest request) {
+        Profile profile = accounts.authenticate(input.username(), input.password());
+        invalidateSession(request);
+        HttpSession session = request.getSession();
+        session.setAttribute(ACCOUNT_ID, profile.id());
+        session.setAttribute(ACCOUNT_ROLE, profile.role());
+        return profile;
+    }
+
+    @GetMapping("/csrf")
+    public Map<String, String> csrf(CsrfToken token) {
+        return Map.of("token", token.getToken(), "headerName", token.getHeaderName());
+    }
+
+    @GetMapping("/session")
+    public Profile session(HttpServletRequest request) {
+        return accounts.getProfile(requireAccountId(request));
+    }
+
+    @DeleteMapping("/session")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(HttpServletRequest request) {
+        invalidateSession(request);
+    }
+
+    @PutMapping(value = "/profile", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Profile updateProfile(@Valid @RequestBody ProfileRequest input, HttpServletRequest request) {
+        return accounts.updateProfile(requireAccountId(request), input.username(), input.name(), input.cedula());
+    }
+
+    @PutMapping(value = "/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Profile uploadPhoto(@RequestParam("photo") MultipartFile photo, HttpServletRequest request) throws IOException {
+        String accountId = requireAccountId(request);
+        return accounts.setPhoto(accountId, photo.getBytes());
+    }
+
+    @DeleteMapping("/photo")
+    public Profile removePhoto(HttpServletRequest request) {
+        return accounts.setPhoto(requireAccountId(request), null);
+    }
+
+    @PutMapping(value = "/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@Valid @RequestBody PasswordRequest input, HttpServletRequest request) {
+        accounts.changePassword(requireAccountId(request), input.currentPassword(), input.newPassword());
+        request.changeSessionId();
+    }
+
+    private static String requireAccountId(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute(ACCOUNT_ID) instanceof String id) return id;
+        throw AccountService.sessionRequired();
+    }
+
+    private static void invalidateSession(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) session.invalidate();
     }
 }

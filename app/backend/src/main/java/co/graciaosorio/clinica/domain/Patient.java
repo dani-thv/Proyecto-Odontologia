@@ -65,6 +65,10 @@ public class Patient {
         this.lastVisit = lastVisit;
     }
 
+    public void assignDoctor(Doctor doctor) {
+        this.doctor = doctor;
+    }
+
     public Long getId() { return id; }
     public String getDocumentId() { return documentId; }
     public String getFullName() { return fullName; }
