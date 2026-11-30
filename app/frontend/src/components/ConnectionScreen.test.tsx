@@ -45,6 +45,6 @@ describe("ConnectionScreen", () => {
     await user.click(await screen.findByRole("button", { name: "Continuar en modo demostración" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Pacientes" })).toBeInTheDocument();
     expect(screen.getByText("Modo demostración")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Total: 16/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Total: 10/ })).toBeInTheDocument();
   });
 });

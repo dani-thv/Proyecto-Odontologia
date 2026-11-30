@@ -5,7 +5,7 @@ import type { TreatmentPlan, Patient } from "@/types";
 describe("financeExtra - dailyClosing", () => {
   const dummyPatients: Patient[] = [
     {
-      id: 1,
+      id: "1",
       name: "Juan Perez",
       cedula: "1.092.000.111",
       phone: "3101234567",
@@ -17,27 +17,25 @@ describe("financeExtra - dailyClosing", () => {
   const dummyPlans: TreatmentPlan[] = [
     {
       id: "plan-1",
-      patientId: 1,
+      patientId: "1",
       concept: "Limpieza",
       totalCost: 250000,
       payments: [
         {
-          id: 1,
+          id: "1",
           date: "2026-09-18",
           time: "09:30",
           concept: "Abono inicial",
           amount: 150000,
           method: "Efectivo",
-          signature: "Juan Perez",
         },
         {
-          id: 2,
+          id: "2",
           date: "2026-09-18",
           time: "11:00",
           concept: "Abono saldo",
           amount: 100000,
           method: "Transferencia",
-          signature: "Juan Perez",
         },
       ],
     },

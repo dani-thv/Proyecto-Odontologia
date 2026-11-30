@@ -6,6 +6,18 @@ import type { ClinicRepository } from "@/api/repository";
 import { ClinicProvider } from "@/state/ClinicContext";
 import type { ClinicState } from "@/state/ClinicContext";
 import { ToastProvider } from "@/components/Toast";
+import { AccountProvider } from "@/state/AccountContext";
+import type { UserAccount } from "@/types";
+
+const TEST_ACCOUNT: UserAccount = {
+  id: "usr-merlin",
+  username: "Merlin",
+  name: "Merlin",
+  cedula: "",
+  role: "secretaria",
+  roleLabel: "Recepción & Caja",
+  initials: "M",
+};
 
 interface Options {
   route?: string;
@@ -21,7 +33,9 @@ export function renderApp(ui: ReactElement, opts: Options = {}) {
   return render(
     <MemoryRouter initialEntries={[opts.route ?? "/"]}>
       <ClinicProvider repository={opts.repository ?? local} initialData={local?.snapshot()}>
-        <ToastProvider>{ui}</ToastProvider>
+        <ToastProvider>
+          <AccountProvider initialAccount={TEST_ACCOUNT}>{ui}</AccountProvider>
+        </ToastProvider>
       </ClinicProvider>
     </MemoryRouter>,
   );

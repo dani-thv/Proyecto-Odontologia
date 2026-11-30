@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import { createLocalRepository } from "@/api/localRepository";
 import type { ClinicRepository } from "@/api/repository";
@@ -16,6 +16,15 @@ function rejecting(method: keyof ClinicRepository, error: ApiError): ClinicRepos
 }
 
 describe("errores del servidor en pantalla", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-25T10:00:00-05:00"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("cédula repetida (409) se muestra en el campo y el formulario sigue abierto", async () => {
     const user = userEvent.setup();
     renderApp(<Patients />, { repository: rejecting("addPatient", new ApiError(409, "Ya existe un paciente con esta cédula.")) });
@@ -35,9 +44,10 @@ describe("errores del servidor en pantalla", () => {
     renderApp(<Agenda />, { repository: rejecting("addAppointment", new ApiError(409, "Se cruza con la cita de Otra Persona (15:00 – 16:00).")) });
     await user.click(await screen.findByRole("button", { name: /Nueva cita/ }));
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
-    await user.type(within(dialog).getByLabelText("Paciente *"), "Alguien");
-    await user.clear(within(dialog).getByLabelText("Hora inicio"));
-    await user.type(within(dialog).getByLabelText("Hora inicio"), "15:00");
+    await user.type(within(dialog).getByLabelText("Paciente *"), "Nicolás");
+    await user.click(within(dialog).getByRole("option", { name: /Nicolás Rojas/ }));
+    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
+    await user.type(within(dialog).getByLabelText("Hora de inicio"), "15:00");
     await user.click(within(dialog).getByRole("button", { name: "Guardar cita" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Se cruza con la cita de Otra Persona");
@@ -49,9 +59,10 @@ describe("errores del servidor en pantalla", () => {
     renderApp(<Agenda />, { repository: rejecting("addAppointment", new ApiError(0, "No se pudo conectar con el servidor.")) });
     await user.click(await screen.findByRole("button", { name: /Nueva cita/ }));
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
-    await user.type(within(dialog).getByLabelText("Paciente *"), "Alguien");
-    await user.clear(within(dialog).getByLabelText("Hora inicio"));
-    await user.type(within(dialog).getByLabelText("Hora inicio"), "15:00");
+    await user.type(within(dialog).getByLabelText("Paciente *"), "Nicolás");
+    await user.click(within(dialog).getByRole("option", { name: /Nicolás Rojas/ }));
+    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
+    await user.type(within(dialog).getByLabelText("Hora de inicio"), "15:00");
     await user.click(within(dialog).getByRole("button", { name: "Guardar cita" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("No se pudo conectar con el servidor.");
   });
@@ -62,7 +73,6 @@ describe("errores del servidor en pantalla", () => {
     await user.click(await screen.findByRole("button", { name: /Registrar abono/ }));
     const dialog = screen.getByRole("dialog", { name: "Registrar abono" });
     await user.type(within(dialog).getByLabelText("Valor del abono (COP) *"), "100000");
-    await user.type(within(dialog).getByLabelText("Firma de conformidad *"), "V. Cruz");
     await user.click(within(dialog).getByRole("button", { name: "Registrar abono" }));
     expect(await within(dialog).findByText(/no puede superar el saldo pendiente/)).toBeInTheDocument();
   });

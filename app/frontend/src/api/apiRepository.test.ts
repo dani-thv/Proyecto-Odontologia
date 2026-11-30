@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { createApiRepository } from "./apiRepository";
 import { ApiError, request } from "./http";
 
@@ -7,11 +7,12 @@ const json = (body: unknown, status = 200) =>
 const problem = (status: number, detail: string, extra: object = {}) =>
   json({ type: "about:blank", status, detail, ...extra }, status);
 
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 
 beforeEach(() => {
   fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/csrf" ? Promise.resolve(json({ token: "csrf-test", headerName: "X-CSRF-TOKEN" })) : fetchMock(url, init));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -67,7 +68,7 @@ describe("apiRepository", () => {
     expect(data.patients).toEqual([{ id: "1", name: "Ana", cedula: "1", doctorId: "carlos", phone: "3", lastVisit: null }]);
     expect(data.plans).toEqual([{ id: "9", patientId: "1", concept: "Limpieza", totalCost: 100, payments: [] }]);
     expect(fetchMock.mock.calls.map((c) => c[0]).sort()).toEqual([
-      "/api/appointments", "/api/appointments/pending-reschedule", "/api/patients", "/api/reminders", "/api/treatment-plans",
+      "/api/appointments", "/api/appointments/pending-reschedule", "/api/patients", "/api/reminders", "/api/treatment-plans", "/api/treatments",
     ]);
   });
 
@@ -77,6 +78,7 @@ describe("apiRepository", () => {
     await repo.addAppointment(appointment);
     expect(lastCall().url).toBe("/api/appointments");
     expect(lastCall().init.method).toBe("POST");
+    expect(new Headers(lastCall().init.headers).get("X-CSRF-TOKEN")).toBe("csrf-test");
     expect(JSON.parse(lastCall().init.body as string)).toEqual(appointment);
 
     await repo.addAppointment(appointment, "4");
@@ -105,7 +107,7 @@ describe("apiRepository", () => {
   it("registra un abono y devuelve el tratamiento actualizado", async () => {
     fetchMock.mockResolvedValue(json({ id: "1", patientId: "3", concept: "Extracción", totalCost: 850000, totalPaid: 650000, pending: 200000, payments: [{ id: "13" }] }, 201));
     const plan = await createApiRepository().addPayment("1", {
-      date: "2026-09-18", concept: "Abono", amount: 150000, method: "Efectivo", signature: "V. Cruz",
+      date: "2026-09-18", concept: "Abono", amount: 150000, method: "Efectivo",
     });
     expect(lastCall().url).toBe("/api/treatment-plans/1/payments");
     expect(JSON.parse(lastCall().init.body as string)).toMatchObject({ amount: 150000, method: "Efectivo" });
@@ -115,7 +117,7 @@ describe("apiRepository", () => {
   it("propaga los rechazos del servidor como ApiError", async () => {
     fetchMock.mockResolvedValue(problem(422, "El abono no puede superar el saldo pendiente ($ 350.000)."));
     await expect(
-      createApiRepository().addPayment("1", { date: "2026-09-18", concept: "", amount: 999999, method: "Efectivo", signature: "x" }),
+      createApiRepository().addPayment("1", { date: "2026-09-18", concept: "", amount: 999999, method: "Efectivo" }),
     ).rejects.toMatchObject({ status: 422 });
   });
 });

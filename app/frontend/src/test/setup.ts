@@ -11,17 +11,6 @@ export const setMobileViewport = (value: boolean) => {
 
 beforeEach(() => {
   mobile = false;
-  localStorage.setItem(
-    "gracia_osorio_auth_user",
-    JSON.stringify({
-      id: "usr-merlin",
-      username: "Merlin",
-      name: "Merlin",
-      role: "secretaria",
-      roleLabel: "Recepción & Caja",
-      initials: "M",
-    })
-  );
   window.matchMedia = ((query: string) => ({
     matches: mobile,
     media: query,
