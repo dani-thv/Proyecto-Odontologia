@@ -1,0 +1,9 @@
+**
+!frontend/
+!frontend/**
+frontend/node_modules
+frontend/dist
+frontend/.env*
+!.figma/
+!.figma/make/
+!.figma/make/site.json

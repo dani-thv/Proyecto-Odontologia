@@ -1,0 +1,15 @@
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD para producción}
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: production
+      SPRING_FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/production
+      DB_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD para producción}
+      CORS_ORIGINS: ${CLINIC_HTTPS_ORIGIN:?Configura CLINIC_HTTPS_ORIGIN con la URL HTTPS pública}
+      CLINIC_ADMIN_PASSWORD: ${CLINIC_ADMIN_PASSWORD:-}
+      CLINIC_STAFF_PASSWORD: ${CLINIC_STAFF_PASSWORD:-}
+  frontend:
+    ports: !override
+      - "127.0.0.1:${CLINIC_PORT:-8090}:80"
