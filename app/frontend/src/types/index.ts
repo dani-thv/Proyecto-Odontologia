@@ -37,7 +37,12 @@ export interface Appointment {
   status: AppointmentStatus;
 }
 
-export type AppointmentInput = Omit<Appointment, "id">;
+export type AppointmentResult = Appointment & { savedPlan?: TreatmentPlan };
+
+export type AppointmentInput = Omit<Appointment, "id"> & {
+  newPlan?: PlanInput;
+  requestKey?: string;
+};
 
 export interface PendingPatient {
   id: string;
@@ -60,6 +65,8 @@ export interface Payment {
   concept: string;
   amount: number;
   method: PaymentMethod;
+  agreedTotal?: number;
+  balanceBefore?: number;
 }
 
 export type TreatmentFrequency = "single" | "weekly" | "monthly";
@@ -78,16 +85,24 @@ export interface Treatment extends TreatmentInput {
 }
 
 export type PlanStatus = "active" | "paused" | "completed";
-export interface PlanProgress {
-  status: PlanStatus;
-  estimatedSessions?: number;
-}
-
-export interface TreatmentPlan {
-  treatmentId?: string;
+export interface PlanSchedule {
   startsOn?: string;
   estimatedEnd?: string;
   estimatedSessions?: number;
+  frequency?: TreatmentFrequency;
+  sessionsPerPeriod?: number;
+  manualEnd?: boolean;
+}
+
+export type PlanInput = Omit<TreatmentPlan, "id" | "payments">;
+
+export interface PlanProgress extends PlanSchedule {
+  status: PlanStatus;
+  totalCost?: number;
+}
+
+export interface TreatmentPlan extends PlanSchedule {
+  treatmentId?: string;
   sessionMinutes?: number;
   status?: PlanStatus;
   id: string;

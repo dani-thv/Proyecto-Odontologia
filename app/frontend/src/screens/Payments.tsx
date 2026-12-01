@@ -1,7 +1,8 @@
+import CopInput from "@/components/CopInput";
 import { useClinicClock, clinicTime } from "@/hooks/useClinicClock";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { PaymentMethod } from "@/types";
+import type { PaymentMethod, TreatmentPlan } from "@/types";
 import { useClinic } from "@/state/ClinicContext";
 import { useAccount } from "@/state/AccountContext";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -9,7 +10,8 @@ import { useToast } from "@/components/Toast";
 import { doctorById } from "@/constants/doctors";
 import { formatCOP } from "@/utils/format";
 import { formatLongDate, formatShortDate } from "@/utils/dates";
-import { dailyClosing, paymentsWithRemaining, planPaid, planPending, planProgress } from "@/utils/finance";
+import { dailyClosing, paymentsWithRemaining, planPaid, planPending } from "@/utils/finance";
+import Modal from "@/components/Modal";
 import PaymentFormModal from "@/components/PaymentFormModal";
 import PaymentAccountPicker from "./PaymentAccountPicker";
 import { CalendarIcon, CardIcon, ChevronDownIcon, ClockIcon, DownloadIcon, FileIcon, PaymentDepositIcon, ToothIcon, UsersIcon } from "@/components/icons";
@@ -80,18 +82,21 @@ export default function Payments() {
 
   const { today } = useClinicClock();
 
-  const accounts = useMemo(
-    () =>
-      plans.flatMap((plan) => {
-        const patient = patients.find((p) => p.id === plan.patientId);
-        return patient ? [{ plan, patient }] : [];
-      }),
-    [plans, patients],
-  );
+  const accounts = useMemo(() => {
+    const byPatient = new Map<string, TreatmentPlan[]>();
+    for (const plan of plans) {
+      const list = byPatient.get(plan.patientId) ?? [];
+      list.push(plan);
+      byPatient.set(plan.patientId, list);
+    }
+    return patients.map((patient) => ({ patient, plans: byPatient.get(patient.id) ?? [] }));
+  }, [plans, patients]);
 
-  const [selectedId, setSelectedId] = useState(accounts[0]?.plan.id ?? "");
+  const [selectedId, setSelectedId] = useState("");
+  const [historyPlan, setHistoryPlan] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [paying, setPaying] = useState(false);
+  const [paying, setPaying] = useState<string | null>(null);
+  const [choosingPlan, setChoosingPlan] = useState(false);
   const [closingDate, setClosingDate] = useState(today);
   const [countedCash, setCountedCash] = useState("");
   const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
@@ -123,24 +128,36 @@ export default function Payments() {
     return <div className="card card-shadow p-10 text-center text-slate-400">Aún no hay cuentas de pacientes.</div>;
   }
 
-  const current = accounts.find((a) => a.plan.id === selectedId) ?? accounts[0]!;
-  const { plan, patient } = current;
-  const pending = planPending(plan);
-  const progress = planProgress(plan);
-  const history = paymentsWithRemaining(plan);
+  const current = accounts.find((a) => a.patient.id === selectedId) ?? accounts[0]!;
+  const { patient } = current;
+  const patientPlans = [...current.plans].sort((a, b) => Number(planPending(b) > 0) - Number(planPending(a) > 0));
+  const planLabel = (plan: TreatmentPlan) => {
+    const duplicate = patientPlans.some((other) => other.id !== plan.id && other.concept === plan.concept);
+    return duplicate ? `${plan.concept} · Plan ${plan.id}` : plan.concept;
+  };
+  const payable = patientPlans.filter((plan) => planPending(plan) > 0);
+  const paymentPlan = payable.find((plan) => plan.id === paying);
+  const totalCost = patientPlans.reduce((sum, plan) => sum + plan.totalCost, 0);
+  const paid = patientPlans.reduce((sum, plan) => sum + planPaid(plan), 0);
+  const pending = totalCost - paid;
+  const progress = totalCost ? Math.round(paid / totalCost * 100) : 100;
+  const history = patientPlans.filter((plan) => !historyPlan || plan.id === historyPlan)
+    .flatMap((plan) => paymentsWithRemaining(plan).map((payment, index) => ({ ...payment, plan, receiptIndex: index + 1 })))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
   const firstExpanded = expanded ?? history[history.length - 1]?.id ?? null;
 
   const counted = countedCash.trim() === "" ? null : Number(countedCash.replace(/\D/g, ""));
   const difference = counted === null ? null : counted - closing.expectedCash;
 
   const handlePay = async (payment: Parameters<typeof addPayment>[1]) => {
-    await addPayment(plan.id, payment);
-    setPaying(false);
+    if (!paymentPlan) return;
+    await addPayment(paymentPlan.id, payment);
+    setPaying(null);
     toast(
       `Abono de ${formatCOP(payment.amount)} registrado`,
       "success",
       <PaymentDepositIcon
-        key={`${plan.id}-${plan.payments.length}`}
+        key={paymentPlan.id}
         size={36}
         className="shrink-0 rounded-lg bg-emerald-50 text-emerald-700"
       />,
@@ -162,11 +179,11 @@ export default function Payments() {
     window.print();
   };
 
-  const receiptIndex = printTarget?.type === "receipt" ? history.findIndex((p) => p.id === printTarget.paymentId) : -1;
-  const receiptPayment = receiptIndex >= 0 ? history[receiptIndex] : history[history.length - 1];
+  const receiptPayment = printTarget?.type === "receipt"
+    ? history.find((p) => p.id === printTarget.paymentId) : undefined;
   const closingDocNo = `CC-${closing.date.replace(/-/g, "")}-01`;
   const receiptDocNo = receiptPayment
-    ? `RA-${receiptPayment.date.replace(/-/g, "")}-${String((receiptIndex >= 0 ? receiptIndex : history.length - 1) + 1).padStart(2, "0")}`
+    ? `RA-${receiptPayment.date.replace(/-/g, "")}-${String(receiptPayment.receiptIndex).padStart(2, "0")}`
     : "";
 
   const metric = (label: string, value: number, tone: "neutral" | "good" | "bad") => {
@@ -193,12 +210,12 @@ export default function Payments() {
       <section className="card card-shadow clinic-feature-panel border-t-[3px]! border-t-violet-500! px-[22px] py-5 mobile:px-4 mobile:py-4" aria-label="Resumen de cuenta">
         <div className="-mx-[22px] -mt-5 mb-4 flex items-center gap-3 rounded-t-[inherit] border-b border-violet-100 bg-violet-50/70 px-[22px] py-4 mobile:-mx-4 mobile:-mt-4 mobile:px-4 mobile:py-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-700"><CardIcon size={20} /></span>
-          <div><h2 className="text-base font-bold text-violet-900">Cuenta del paciente</h2><p className="text-xs text-slate-500">Consulta el saldo y registra abonos del tratamiento.</p></div>
+          <div><h2 className="text-base font-bold text-violet-900">Cuenta del paciente</h2><p className="text-xs text-slate-500">Consulta el saldo total y registra abonos por tratamiento.</p></div>
         </div>
         <div className="mb-3.5 flex flex-wrap items-end gap-3">
-          <PaymentAccountPicker accounts={accounts} current={current} onSelect={(id) => { setSelectedId(id); setExpanded(null); }} />
+          <PaymentAccountPicker accounts={accounts} current={current} onSelect={(id) => { setSelectedId(id); setHistoryPlan(""); setExpanded(null); }} />
           <button type="button" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 text-sm font-bold text-emerald-800 transition-colors hover:bg-emerald-100 active:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => setPaying(true)} disabled={pending === 0}>
+            onClick={() => payable.length === 1 ? setPaying(payable[0]!.id) : setChoosingPlan(true)} disabled={!payable.length}>
             <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 3h6l-1 3c4 2 6 6 6 10a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5c0-4 2-8 6-10L9 3Z" fill="#D1FAE5" />
               <path d="M9 6h6m-1 4h-2.5a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3H10m2-7v8" />
@@ -209,8 +226,8 @@ export default function Payments() {
 
         <div className="mb-3.5 grid grid-cols-3 gap-4 mobile:grid-cols-2 mobile:gap-2 mobile:[&>*:first-child]:col-span-2">
           {metric("Pendiente", pending, pending > 0 ? "bad" : "good")}
-          {metric("Costo total", plan.totalCost, "neutral")}
-          {metric("Abonado", planPaid(plan), "good")}
+          {metric("Costo total", totalCost, "neutral")}
+          {metric("Abonado", paid, "good")}
         </div>
 
         <div className="rounded-xl bg-slate-50 px-3 py-3">
@@ -224,6 +241,29 @@ export default function Payments() {
         </div>
       </section>
 
+      <section className="card card-shadow p-4" aria-labelledby="pay-plans">
+        <h2 id="pay-plans" className="mb-3 text-base font-bold text-navy">Tratamientos de la cuenta</h2>
+        {patientPlans.length === 0 && <p className="text-sm text-slate-500">El paciente aún no tiene tratamientos asignados.</p>}
+        <div className="grid gap-3 lg:grid-cols-2">
+          {patientPlans.map((plan) => {
+            const balance = planPending(plan);
+            const clinical = { active: "Activo", paused: "Pausado", completed: "Terminado" }[plan.status ?? "active"];
+            return <article key={plan.id} className="rounded-xl border border-slate-200 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><h3 className="font-bold text-navy">{planLabel(plan)}</h3><p className="text-xs text-slate-600">{clinical} · {balance > 0 ? "Con saldo" : "Pagado"}{plan.startsOn && ` · Inicio ${formatShortDate(plan.startsOn)}`}</p></div>
+                {balance > 0 && <button className="btn-ghost min-h-10 text-brand" type="button"
+                  aria-label={`Abonar a ${planLabel(plan)}`} onClick={() => setPaying(plan.id)}>Abonar</button>}
+              </div>
+              <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                <div><dt>Total pactado</dt><dd className="font-bold">{formatCOP(plan.totalCost)}</dd></div>
+                <div><dt>Pagado</dt><dd className="font-bold">{formatCOP(planPaid(plan))}</dd></div>
+                <div><dt>Saldo del plan</dt><dd className={balance > 0 ? "font-bold text-red-700" : "font-bold text-green-700"}>{formatCOP(balance)}</dd></div>
+              </dl>
+            </article>;
+          })}
+        </div>
+      </section>
+
       <section className="card card-shadow overflow-hidden border-t-[3px]! border-t-pink-400!" aria-labelledby="pay-history">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-pink-100 bg-pink-50/70 px-5 py-4 mobile:px-4 mobile:py-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -232,13 +272,20 @@ export default function Payments() {
             <h2 id="pay-history" className="text-[15px] font-bold text-slate-800 mobile:text-sm">
               Historial de abonos — <span className="text-pink-700">{patient.name}</span>
             </h2>
-            <p className="mt-px text-[11px] text-slate-500">{plan.payments.length} {plan.payments.length === 1 ? "transacción registrada" : "transacciones registradas"}</p>
+            <p className="mt-px text-[11px] text-slate-500">{history.length} {history.length === 1 ? "transacción registrada" : "transacciones registradas"}</p>
             </div>
           </div>
+          {patientPlans.length > 1 && <label className="text-xs font-semibold text-slate-700">
+            Filtrar historial por tratamiento
+            <select className="input mt-1" value={historyPlan} onChange={(e) => { setHistoryPlan(e.target.value); setExpanded(null); }}>
+              <option value="">Todos los tratamientos</option>
+              {patientPlans.map((plan) => <option key={plan.id} value={plan.id}>{planLabel(plan)}</option>)}
+            </select>
+          </label>}
         </header>
 
         {history.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-400">Este tratamiento aún no tiene abonos.</p>
+          <p className="px-5 py-8 text-center text-sm text-slate-400">No hay abonos para esta selección.</p>
         ) : isMobile ? (
           <ul className="flex flex-col gap-2 px-3 py-2.5">
             {history.map((p) => {
@@ -253,7 +300,7 @@ export default function Payments() {
                     className={`flex w-full cursor-pointer items-center justify-between gap-2 border-0 px-3.5 py-3 text-left font-[inherit] ${open ? "bg-slate-50" : "bg-white"}`}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[13.5px] font-bold leading-tight text-slate-800">{p.concept}</span>
+                      <span className="block text-[13.5px] font-bold leading-tight text-slate-800">{p.concept}<small className="block text-xs font-medium text-slate-500">{p.plan.concept}</small></span>
                       <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-slate-500">
                         <CalendarIcon size={13} className="shrink-0" />
                         <span>{formatShortDate(p.date)}{p.time ? ` · ${p.time}` : ""}</span>
@@ -298,7 +345,7 @@ export default function Payments() {
                     <time dateTime={p.date} className="block">{formatShortDate(p.date)}</time>
                     {p.time && <span className="mt-0.5 block text-xs text-slate-500">{p.time}</span>}
                   </div>
-                  <p className="text-[13px] font-semibold text-brand" role="cell">{p.concept}</p>
+                  <p className="text-[13px] font-semibold text-brand" role="cell">{p.concept}<small className="block text-xs font-medium text-slate-500">{p.plan.concept}</small></p>
                   <p className="text-[13.5px] font-bold text-green-600" role="cell">{formatCOP(p.amount)}</p>
                   <p className="text-[13px] font-semibold text-slate-800" role="cell">{formatCOP(p.remaining)}</p>
                   <div role="cell"><MethodPill method={p.method} /></div>
@@ -406,13 +453,13 @@ export default function Payments() {
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
                   <label htmlFor="counted-cash" className="text-xs text-slate-500">Hay en caja</label>
-                  <input
+                  <CopInput
                     id="counted-cash"
                     className="input w-28 py-1 text-right text-[13px] font-bold"
                     inputMode="numeric"
                     placeholder="Contar…"
                     value={countedCash}
-                    onChange={(e) => setCountedCash(e.target.value)}
+                    onValueChange={setCountedCash}
                   />
                 </div>
                 {difference !== null && (
@@ -434,8 +481,14 @@ export default function Payments() {
         )}
       </section>
 
-      {paying && (
-        <PaymentFormModal plan={plan} patientName={patient.name} today={today} onSave={handlePay} onClose={() => setPaying(false)} />
+      {choosingPlan && <Modal title="Elegir tratamiento para el abono" onClose={() => setChoosingPlan(false)}>
+        {payable.map((plan) => <button key={plan.id} className="btn-ghost min-h-11 justify-between gap-3"
+          type="button" onClick={() => { setChoosingPlan(false); setPaying(plan.id); }}>
+          <span>{planLabel(plan)}</span><span>{formatCOP(planPending(plan))}</span>
+        </button>)}
+      </Modal>}
+      {paymentPlan && (
+        <PaymentFormModal plan={paymentPlan} destinationLabel={planLabel(paymentPlan)} patientName={patient.name} today={today} onSave={handlePay} onClose={() => setPaying(null)} />
       )}
 
       {printTarget &&
@@ -461,7 +514,7 @@ export default function Payments() {
                     <p className="mt-2.5 text-[9pt] font-bold uppercase text-slate-500">Doctor</p>
                     <p className="font-bold text-slate-900">{doctorById(patient.doctorId).name}</p>
                     <p className="mt-2.5 text-[9pt] font-bold uppercase text-slate-500">Tratamiento</p>
-                    <p className="font-bold text-slate-900">{plan.concept}</p>
+                    <p className="font-bold text-slate-900">{receiptPayment.plan.concept}</p>
                   </div>
                   <div>
                     <p className="text-[9pt] font-bold uppercase text-slate-500">Fecha del abono</p>
@@ -506,7 +559,7 @@ export default function Payments() {
                 <div className="print-avoid-break mb-6 grid grid-cols-3 gap-4 rounded border border-slate-400 bg-white p-3.5 text-[10.5pt]">
                   <div>
                     <p className="text-[9pt] font-bold uppercase text-slate-500">Costo total del tratamiento</p>
-                    <p className="mt-1 font-mono text-[12pt] font-bold text-slate-900">{formatCOP(plan.totalCost)}</p>
+                    <p className="mt-1 font-mono text-[12pt] font-bold text-slate-900">{formatCOP(receiptPayment.agreedTotal ?? receiptPayment.plan.totalCost)}</p>
                   </div>
                   <div>
                     <p className="text-[9pt] font-bold uppercase text-slate-500">Monto pagado</p>

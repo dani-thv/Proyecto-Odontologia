@@ -38,7 +38,9 @@ public class DashboardService {
         LocalDate day = today != null ? today : LocalDate.now(clock);
 
         List<Appointment> todayActive = active(day);
-        List<Appointment> tomorrowActive = active(day.plusDays(1));
+        LocalDate nextDay = day.plusDays(1);
+        if (nextDay.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) nextDay = nextDay.plusDays(1);
+        List<Appointment> tomorrowActive = active(nextDay);
 
         List<DoctorCount> byDoctor = doctors.findByActiveTrueOrderBySortOrder().stream()
                 .map(d -> new DoctorCount(d.getId(), (int) todayActive.stream()

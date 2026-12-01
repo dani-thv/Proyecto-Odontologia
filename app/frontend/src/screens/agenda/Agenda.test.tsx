@@ -57,8 +57,8 @@ describe("Agenda (escritorio)", () => {
     await user.click(screen.getByRole("button", { name: /Nueva cita/ }));
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
     await user.type(within(dialog).getByLabelText("Paciente *"), "Paciente Nuevo");
-    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
-    await user.type(within(dialog).getByLabelText("Hora de inicio"), "15:00");
+    await user.click(within(dialog).getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(within(dialog).getByRole("button", { name: "15:00" }));
     await user.click(within(dialog).getByRole("button", { name: "Agregar paciente" }));
     const patientForm = screen.getByRole("dialog", { name: "Nuevo paciente" });
     expect(within(patientForm).getByLabelText("Nombre completo *")).toHaveValue("Paciente Nuevo");
@@ -67,26 +67,105 @@ describe("Agenda (escritorio)", () => {
     await user.click(within(patientForm).getByRole("button", { name: "Guardar paciente" }));
     const restored = await screen.findByRole("dialog", { name: "Nueva cita" });
     expect(within(restored).getByLabelText("Paciente *")).toHaveValue("Paciente Nuevo");
-    expect(within(restored).getByLabelText("Hora de inicio")).toHaveValue("15:00");
+    expect(within(restored).getByRole("textbox", { name: "Hora de inicio" })).toHaveValue("15:00");
     await user.click(within(restored).getByRole("button", { name: "Guardar cita" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Cita programada para Paciente Nuevo");
     expect(screen.getAllByRole("button", { name: /Paciente Nuevo/ }).length).toBeGreaterThan(0);
   });
 
-  it("rechaza una cita que se cruza con otra del mismo doctor", async () => {
+  it("asigna un plan desde la ficha y restaura la cita con el plan seleccionado", async () => {
     const user = userEvent.setup();
     renderApp(<Agenda />);
     await user.click(screen.getByRole("button", { name: /Nueva cita/ }));
-    const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
-    await user.type(within(dialog).getByLabelText("Paciente *"), "Nicolás");
-    await user.click(within(dialog).getByRole("option", { name: /Nicolás Rojas/ }));
-    // Miércoles 25, 08:30: choca con Lucía Prado (08:00–09:00) del Dr. Carlos
-    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
-    await user.type(within(dialog).getByLabelText("Hora de inicio"), "08:30");
-    await user.click(within(dialog).getByRole("button", { name: "Guardar cita" }));
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(/Se cruza con la cita de Lucía Prado/);
-    expect(screen.getByRole("dialog", { name: "Nueva cita" })).toBeInTheDocument();
+    const draft = within(screen.getByRole("dialog", { name: "Nueva cita" }));
+    await user.type(draft.getByLabelText("Paciente *"), "Nicolás");
+    await user.click(draft.getByRole("option", { name: /Nicolás Rojas/ }));
+    await user.click(draft.getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(draft.getByRole("button", { name: "15:00" }));
+    await user.click(draft.getByRole("button", { name: "Agregar tratamiento" }));
+    const profile = within(screen.getByRole("dialog", { name: "Ficha del Paciente" }));
+    await user.selectOptions(profile.getByLabelText("Tratamiento"), "demo-1");
+    const price = profile.getByLabelText("Precio total pactado (COP)");
+    expect(price).toHaveValue("1.800.000");
+    await user.clear(price);
+    await user.paste("2.000.000");
+    expect(price).toHaveValue("2.000.000");
+    const sessions = profile.getByLabelText("Sesiones previstas");
+    await user.clear(sessions);
+    await user.type(sessions, "3");
+    const start = (profile.getByLabelText("Fecha de inicio") as HTMLInputElement).value;
+    expect(profile.getByLabelText("Fin previsto")).toHaveValue(start.replace("2026-11", "2027-01"));
+    await user.click(profile.getByRole("button", { name: "Guardar plan" }));
+    const restored = within(await screen.findByRole("dialog", { name: "Nueva cita" }));
+    expect(restored.getByRole("textbox", { name: "Hora de inicio" })).toHaveValue("15:00");
+    expect(restored.getByLabelText("Tratamiento")).toHaveValue("Control de ortodoncia");
+    await user.click(restored.getByRole("button", { name: "Guardar cita" }));
+    expect(await screen.findByText("Cita programada para Nicolás Rojas")).toBeInTheDocument();
+  });
+
+  it("ofrece solo horas válidas y bloquea los domingos en el calendario", async () => {
+    const user = userEvent.setup();
+    renderApp(<Agenda />);
+    await user.click(screen.getByRole("button", { name: /Nueva cita/ }));
+    const dialog = within(screen.getByRole("dialog", { name: "Nueva cita" }));
+    await user.type(dialog.getByLabelText("Paciente *"), "Nicolás");
+    await user.click(dialog.getByRole("option", { name: /Nicolás Rojas/ }));
+    await user.click(dialog.getByRole("button", { name: /^Fecha:/ }));
+    await user.click(dialog.getByRole("button", { name: "Mostrar horas disponibles" }));
+    expect(dialog.queryByRole("group", { name: "Calendario de citas" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "08:30" })).toBeDisabled();
+    expect(dialog.queryByRole("button", { name: "01:00" })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "16:00" }));
+    await user.click(dialog.getByRole("button", { name: /^Fecha:/ }));
+    expect(dialog.getByRole("button", { name: /domingo, 29 de noviembre de 2026, cerrado/i })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(dialog.queryByRole("group", { name: "Calendario de citas" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: /^Fecha:/ })).toHaveFocus();
+    await user.click(dialog.getByRole("button", { name: /^Fecha:/ }));
+    await user.click(dialog.getByRole("button", { name: /sábado, 28 de noviembre de 2026/i }));
+    await user.click(dialog.getByRole("button", { name: "Mostrar horas disponibles" }));
+    expect(dialog.getByRole("button", { name: "13:00" })).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "13:05" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Guardar cita" })).toBeDisabled();
+  });
+
+  it("acepta solo horas y medias horas disponibles, incluso al escribir", async () => {
+    const user = userEvent.setup();
+    renderApp(<Agenda />);
+    await user.click(screen.getByRole("button", { name: "Nueva cita" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Nueva cita" }));
+    const time = dialog.getByRole("textbox", { name: "Hora de inicio" });
+    await user.clear(time);
+    await user.type(time, "01:05");
+    expect(time).toHaveAttribute("aria-invalid", "true");
+    expect(dialog.getByRole("button", { name: "Guardar cita" })).toBeDisabled();
+    await user.clear(time);
+    await user.type(time, "15:07");
+    expect(time).toHaveAttribute("aria-invalid", "true");
+    await user.clear(time);
+    await user.type(time, "15:30");
+    expect(time).not.toHaveAttribute("aria-invalid");
+    expect(dialog.getByRole("button", { name: "Guardar cita" })).toBeEnabled();
+    await user.click(dialog.getByRole("button", { name: "Mostrar horas disponibles" }));
+    expect(dialog.getByRole("button", { name: "15:30" })).toHaveAttribute("aria-pressed", "true");
+    expect(dialog.queryByRole("button", { name: "15:15" })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("heading", { name: "Nueva cita" }));
+    expect(dialog.queryByRole("group", { name: "Horas disponibles" })).not.toBeInTheDocument();
+  });
+
+  it("muestra citas simultáneas en columnas distintas al seleccionar todos", async () => {
+    const user = userEvent.setup();
+    renderApp(<Agenda />, { initial: { appointments: [
+      { id: "a", patientId: null, patient: "Paciente Carlos", treatment: "", doctorId: "carlos", date: "2026-11-25", startHour: 9, startMin: 0, durationMin: 60, status: "confirmed" },
+      { id: "b", patientId: null, patient: "Paciente Liliana", treatment: "", doctorId: "liliana", date: "2026-11-25", startHour: 9, startMin: 0, durationMin: 60, status: "confirmed" },
+    ] } });
+    expect(screen.queryByRole("button", { name: /Paciente Liliana/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Todos los profesionales" }));
+    const carlos = screen.getByRole("button", { name: /Paciente Carlos.*09:00.*Dr. Carlos/ });
+    const liliana = screen.getByRole("button", { name: /Paciente Liliana.*09:00.*Dra. Liliana/ });
+    expect(carlos.parentElement).not.toBe(liliana.parentElement);
+    expect(carlos.style.top).toBe(liliana.style.top);
   });
 
   it("elimina una cita tras confirmar", async () => {
@@ -107,8 +186,8 @@ describe("Agenda (escritorio)", () => {
     await user.click(screen.getByRole("button", { name: "Reagendar a Elena Marín" }));
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
     expect(within(dialog).getByLabelText("Paciente *")).toHaveValue("Elena Marín");
-    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
-    await user.type(within(dialog).getByLabelText("Hora de inicio"), "16:00");
+    await user.click(within(dialog).getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(within(dialog).getByRole("button", { name: "16:00" }));
     await user.click(within(dialog).getByRole("button", { name: "Guardar cita" }));
     expect(screen.getByText("0 pacientes")).toBeInTheDocument();
   });
@@ -131,4 +210,16 @@ describe("Agenda (móvil)", () => {
     expect(screen.getByRole("button", { name: /Lucía Prado/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pendientes/ })).toBeInTheDocument();
   });
+  it("agrupa en móvil por profesional e incluye citas fuera de la cuadrícula de media hora", async () => {
+    setMobileViewport(true);
+    const user = userEvent.setup();
+    renderApp(<Agenda />, { initial: { appointments: [
+      { id: "a", patientId: null, patient: "Paciente Carlos", treatment: "", doctorId: "carlos", date: "2026-11-25", startHour: 9, startMin: 5, durationMin: 60, status: "confirmed" },
+      { id: "b", patientId: null, patient: "Paciente Liliana", treatment: "", doctorId: "liliana", date: "2026-11-25", startHour: 9, startMin: 5, durationMin: 60, status: "confirmed" },
+    ] } });
+    await user.selectOptions(screen.getByLabelText("Doctor"), "all");
+    expect(within(screen.getByRole("region", { name: "Dr. Carlos" })).getByRole("button", { name: /Paciente Carlos.*09:05/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Dra. Liliana" })).getByRole("button", { name: /Paciente Liliana.*09:05/ })).toBeInTheDocument();
+  });
+
 });

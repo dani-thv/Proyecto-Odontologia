@@ -109,7 +109,7 @@ export default function AppointmentPatientPicker({ patients, selected, query, on
         {selected && <CheckIcon size={17} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-emerald-700" />}
       </div>
       {open && !disabled && (
-        <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+        <div className="mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
           <ul id={listId} role="listbox" aria-label="Pacientes registrados" className="max-h-44 overflow-y-auto overscroll-contain">
             {results.map((patient, index) => (
               <li

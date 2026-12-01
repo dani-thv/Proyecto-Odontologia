@@ -17,7 +17,7 @@ export function paymentsWithRemaining(plan: TreatmentPlan): (Payment & { remaini
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((p) => {
       remaining -= p.amount;
-      return { ...p, remaining };
+      return { ...p, remaining: p.balanceBefore == null ? remaining : p.balanceBefore - p.amount };
     });
 }
 

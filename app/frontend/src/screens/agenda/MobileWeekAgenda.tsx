@@ -1,7 +1,7 @@
 import { useEffect, useRef, type PointerEvent } from "react";
 import { GripIcon } from "@/components/icons";
 import { STATUS } from "@/constants/status";
-import type { Appointment } from "@/types";
+import type { Appointment, Doctor, DoctorId } from "@/types";
 import { DAY_NAMES, parseISODate } from "@/utils/dates";
 import { formatTime } from "@/utils/format";
 import { MIN_DAY_WIDTH, SLOTS, SLOT_H, TIME_COL, gridColumns, heightPx, isClosedSlot, topPx } from "./layout";
@@ -9,7 +9,8 @@ import { MIN_DAY_WIDTH, SLOTS, SLOT_H, TIME_COL, gridColumns, heightPx, isClosed
 interface Props {
   weekDates: string[];
   appointments: Appointment[];
-  onCreateAt: (date: string, slotIndex: number) => void;
+  doctors: Doctor[];
+  onCreateAt: (date: string, slotIndex: number, professional?: DoctorId) => void;
   onEdit: (id: string) => void;
   onMove: (id: string, date: string, hour: number, min: number) => void | Promise<void>;
 }
@@ -34,7 +35,10 @@ function edgeSpeed(position: number, start: number, end: number) {
   return (Math.max(0, edge - (end - position)) - Math.max(0, edge - (position - start))) / 4;
 }
 
-export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, onEdit, onMove }: Props) {
+export default function MobileWeekAgenda({ weekDates, doctors, appointments, onCreateAt, onEdit, onMove }: Props) {
+  const all = doctors.length > 1;
+  const columns = weekDates.flatMap((date) => doctors.map((doctor) => ({ date, doctor })));
+  const template = gridColumns(columns.length);
   const viewport = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -46,18 +50,20 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
     if (active?.frame != null) cancelAnimationFrame(active.frame);
   }, []);
 
-  const dropPosition = (x: number, y: number, grabOffsetY: number) => {
+  const dropPosition = (x: number, y: number, grabOffsetY: number, id: string) => {
     const bounds = viewport.current?.getBoundingClientRect();
     const days = grid.current?.getBoundingClientRect();
     const headerBottom = header.current?.getBoundingClientRect().bottom;
     if (!bounds || !days || headerBottom === undefined) return null;
     if (x < bounds.left + TIME_COL || x >= bounds.right || y < Math.max(headerBottom, days.top) || y >= Math.min(bounds.bottom, days.bottom)) return null;
 
-    const dayWidth = (days.width - TIME_COL) / weekDates.length;
+    const dayWidth = (days.width - TIME_COL) / columns.length;
     const dayIndex = Math.floor((x - days.left - TIME_COL) / dayWidth);
-    const date = weekDates[dayIndex];
+    const column = columns[dayIndex];
     const slot = SLOTS[Math.max(0, Math.round((y - days.top - grabOffsetY) / SLOT_H))];
-    return date && slot ? { date, slot, dayWidth, left: TIME_COL + dayIndex * dayWidth } : null;
+    if (!column || !slot || isClosedSlot(column.date, slot) ||
+        !appointments.some((appointment) => appointment.id === id && appointment.doctorId === column.doctor.id)) return null;
+    return { date: column.date, slot, dayWidth, left: TIME_COL + dayIndex * dayWidth };
   };
 
   const updateDrag = () => {
@@ -74,7 +80,7 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
     const dy = active.y - active.startY + scroller.scrollTop - active.scrollTop;
     active.card.style.translate = `${dx}px ${dy}px`;
 
-    const position = dropPosition(active.x, active.y, active.grabOffsetY);
+    const position = dropPosition(active.x, active.y, active.grabOffsetY, active.id);
     target.hidden = !position;
     if (position) {
       target.style.width = `${position.dayWidth}px`;
@@ -119,7 +125,7 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
     active.card.style.translate = "";
     if (marker.current) marker.current.hidden = true;
 
-    const position = dropped && dropPosition(event.clientX, event.clientY, active.grabOffsetY);
+    const position = dropped && dropPosition(event.clientX, event.clientY, active.grabOffsetY, active.id);
     if (position) void onMove(active.id, position.date, position.slot.hour, position.slot.min);
   };
 
@@ -129,16 +135,21 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
         <GripIcon size={14} /> Arrastra desde los puntos para mover una cita.
       </p>
       <div ref={viewport} className="agenda-calendar relative min-h-0 flex-1 overflow-auto">
-        <div style={{ minWidth: TIME_COL + weekDates.length * MIN_DAY_WIDTH }}>
-          <div ref={header} className="sticky top-0 z-30 grid border-b border-slate-200 bg-white" style={{ gridTemplateColumns: gridColumns }}>
+        <div style={{ minWidth: TIME_COL + columns.length * MIN_DAY_WIDTH }}>
+          <div ref={header} className="sticky top-0 z-30 grid border-b border-slate-200 bg-white" style={{ gridTemplateColumns: template }}>
             <div className="sticky left-0 z-10 border-r border-brand/25 bg-white px-2 py-2 text-right text-xs font-semibold text-slate-500">Hora</div>
             {weekDates.map((date, index) => (
-              <div key={date} className="border-r border-slate-200 px-2 py-2 text-center text-xs font-bold text-slate-700">
+              <div key={date} style={{ gridColumn: `span ${doctors.length}` }} className="border-r border-slate-200 px-2 py-2 text-center text-xs font-bold text-slate-700">
                 {DAY_NAMES[index]} {parseISODate(date).getDate()}
               </div>
             ))}
+            {all && <>
+              <div className="sticky left-0 z-10 border-r border-t border-slate-200 bg-white" />
+              {columns.map(({ date, doctor }) => <div key={`${date}-${doctor.id}`}
+                className="border-r border-t border-slate-200 px-1 py-1 text-center text-xs font-semibold text-navy">{doctor.name}</div>)}
+            </>}
           </div>
-          <div ref={grid} className="relative isolate grid overflow-clip" style={{ gridTemplateColumns: gridColumns }}>
+          <div ref={grid} className="relative isolate grid overflow-clip" style={{ gridTemplateColumns: template }}>
             <div className="sticky left-0 z-20 border-r border-brand/25 bg-white shadow-[3px_0_8px_#17324a14]">
               {SLOTS.map((slot) => (
                 <div key={slot.index} className="flex justify-end border-b border-slate-100 pr-2.5 pt-0.5 text-[11px] font-medium text-slate-500" style={{ height: SLOT_H }}>
@@ -146,8 +157,8 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
                 </div>
               ))}
             </div>
-            {weekDates.map((date) => (
-              <div key={date} className="relative border-r border-slate-200">
+            {columns.map(({ date, doctor }) => (
+              <div key={`${date}-${doctor.id}`} className="relative border-r border-slate-200">
                 {SLOTS.map((slot) => {
                   const closed = isClosedSlot(date, slot);
                   return (
@@ -155,11 +166,11 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
                       key={slot.index}
                       className={`border-b border-slate-100 ${closed ? "bg-slate-50" : "cursor-pointer"}`}
                       style={{ height: SLOT_H }}
-                      onClick={() => !closed && onCreateAt(date, slot.index)}
+                      onClick={() => !closed && onCreateAt(date, slot.index, doctor.id)}
                     />
                   );
                 })}
-                {appointments.filter((appointment) => appointment.date === date).map((appointment) => {
+                {appointments.filter((appointment) => appointment.date === date && appointment.doctorId === doctor.id).map((appointment) => {
                   const status = STATUS[appointment.status];
                   return (
                     <div
@@ -176,7 +187,7 @@ export default function MobileWeekAgenda({ weekDates, appointments, onCreateAt, 
                     >
                       <button
                         type="button"
-                        aria-label={`Editar cita de ${appointment.patient}, ${formatTime(appointment.startHour, appointment.startMin)}`}
+                        aria-label={`Editar cita de ${appointment.patient}, ${formatTime(appointment.startHour, appointment.startMin)}${all ? `, ${doctor.name}` : ""}`}
                         onClick={() => onEdit(appointment.id)}
                         className="min-w-0 flex-1 cursor-pointer px-2 py-1.5 text-left"
                       >

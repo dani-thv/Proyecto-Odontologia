@@ -1,7 +1,7 @@
 import type { ClinicData } from "@/api/repository";
 import type { Appointment, Treatment, TreatmentPlan } from "@/types";
 import { addDays, weekdayIndex } from "@/utils/dates";
-import { treatmentEstimate } from "@/utils/treatments";
+import { projectedPlanEnd, treatmentEstimate } from "@/utils/treatments";
 
 export function createDemoData(today: string): ClinicData {
   const nextOpenDay = (offset: number) => {
@@ -23,9 +23,11 @@ export function createDemoData(today: string): ClinicData {
   }));
   const plans: TreatmentPlan[] = treatments.map((t, i) => {
     const startsOn = nextOpenDay([-45, 0, 1][i]!);
+    const { estimatedSessions } = treatmentEstimate(t, startsOn);
     return { id: `demo-plan-${i}`, patientId: patients[i]!.id, concept: t.name, treatmentId: t.id,
       totalCost: t.basePrice!, status: "active", startsOn, sessionMinutes: t.defaultDurationMin,
-      ...treatmentEstimate(t, startsOn), payments: [
+      estimatedSessions, frequency: t.frequency, sessionsPerPeriod: t.sessionsPerPeriod, manualEnd: false,
+      estimatedEnd: projectedPlanEnd(startsOn, estimatedSessions, t.frequency, t.sessionsPerPeriod), payments: [
         { id: `demo-pay-${i}`, date: today, time: "08:00", concept: "Abono de demostración",
           amount: [350000, 120000, 80000][i]!, method: i === 1 ? "Transferencia" : "Efectivo" },
       ] };

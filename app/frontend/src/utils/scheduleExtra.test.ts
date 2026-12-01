@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateAppointment } from "./schedule";
+import { availableStartTimes, validateAppointment } from "./schedule";
 import type { Appointment, AppointmentInput } from "@/types";
 
 describe("scheduleExtra - validateAppointment", () => {
@@ -48,5 +48,26 @@ describe("scheduleExtra - validateAppointment", () => {
     };
     const res = validateAppointment(candidate, existing);
     expect(res).toContain("cierre");
+  });
+});
+
+describe("horarios ofrecidos para la cita", () => {
+  const visit: Appointment = {
+    id: "a", patientId: null, patient: "Paciente", treatment: "", doctorId: "carlos",
+    date: "2026-11-27", startHour: 9, startMin: 30, durationMin: 60, status: "confirmed",
+  };
+
+  it("respeta el cierre según la duración y bloquea el domingo", () => {
+    const weekday = { ...visit, durationMin: 90 };
+    expect(availableStartTimes(weekday, []).at(-1)).toBe("16:30");
+    expect(availableStartTimes({ ...weekday, date: "2026-11-28" }, []).at(-1)).toBe("12:30");
+    expect(availableStartTimes({ ...weekday, date: "2026-11-29" }, [])).toEqual([]);
+  });
+
+  it("excluye solo los cruces vigentes del profesional y permite conservar la cita en edición", () => {
+    expect(availableStartTimes(visit, [visit])).not.toContain("09:30");
+    expect(availableStartTimes(visit, [{ ...visit, doctorId: "liliana" }])).toContain("09:30");
+    expect(availableStartTimes(visit, [{ ...visit, status: "cancelled" }])).toContain("09:30");
+    expect(availableStartTimes(visit, [visit], visit.id)).toContain("09:30");
   });
 });

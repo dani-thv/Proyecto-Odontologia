@@ -33,14 +33,17 @@ public class PaymentService {
     private final PatientRepository patients;
     private final Clock clock;
     private final TreatmentRepository treatments;
+    private final co.graciaosorio.clinica.repository.AppointmentRepository appointments;
 
     public PaymentService(TreatmentPlanRepository plans, PaymentRepository payments,
-                          PatientRepository patients, Clock clock, TreatmentRepository treatments) {
+                          PatientRepository patients, Clock clock, TreatmentRepository treatments,
+                          co.graciaosorio.clinica.repository.AppointmentRepository appointments) {
         this.plans = plans;
         this.payments = payments;
         this.patients = patients;
         this.clock = clock;
         this.treatments = treatments;
+        this.appointments = appointments;
     }
 
     public List<PlanDto> list(Long patientId) {
@@ -66,22 +69,14 @@ public class PaymentService {
                     .orElseThrow(() -> ApiException.unprocessable("Selecciona un tratamiento activo."));
             LocalDate start = req.startsOn();
             if (start == null) throw ApiException.unprocessable("Selecciona la fecha de inicio.");
-            LocalDate end = start;
-            int sessions = 1;
-            if (!"single".equals(treatment.getFrequency())) {
-                int count = treatment.getDurationCount();
-                boolean weeks = "weeks".equals(treatment.getDurationUnit());
-                LocalDate exclusiveEnd = weeks ? start.plusWeeks(count) : start.plusMonths(count);
-                end = exclusiveEnd.minusDays(1);
-                int periods = "monthly".equals(treatment.getFrequency()) ? count
-                        : (int) Math.round(ChronoUnit.DAYS.between(start, exclusiveEnd) / 7.0);
-                sessions = periods * treatment.getSessionsPerPeriod();
-            }
-            if (req.estimatedEnd() != null) end = req.estimatedEnd();
-            if (req.estimatedSessions() != null) sessions = req.estimatedSessions();
-            if (end.isBefore(start)) throw ApiException.unprocessable("El fin previsto debe ser igual o posterior al inicio.");
+            String frequency = req.frequency() == null ? treatment.getFrequency() : req.frequency();
+            int perPeriod = req.sessionsPerPeriod() == null ? treatment.getSessionsPerPeriod() : req.sessionsPerPeriod();
+            int sessions = req.estimatedSessions() == null ? defaultSessions(treatment, start) : req.estimatedSessions();
+            boolean manualEnd = req.manualEnd() == null ? req.estimatedEnd() != null : req.manualEnd();
+            LocalDate end = resolveEnd(start, sessions, frequency, perPeriod, manualEnd ? req.estimatedEnd() : null);
             plan = new TreatmentPlan(patient, treatment.getName(), req.totalCost());
             plan.schedule(treatment, start, end, sessions);
+            plan.updateAgreement(start, end, frequency, perPeriod, manualEnd, null);
         }
         return Mappers.toDto(plans.save(plan));
     }
@@ -91,15 +86,75 @@ public class PaymentService {
         if (!List.of("active", "paused", "completed").contains(req.status())) {
             throw ApiException.unprocessable("Estado de tratamiento inválido.");
         }
-        TreatmentPlan plan = find(id);
-        plan.updateProgress(req.status(), req.estimatedSessions());
+        TreatmentPlan plan = findForUpdate(id);
+        Integer sessions = req.estimatedSessions() == null ? plan.getEstimatedSessions() : req.estimatedSessions();
+        if (sessions != null && sessions < appointments.countByPlanIdAndStatus(id,
+                co.graciaosorio.clinica.domain.AppointmentStatus.ATTENDED)) {
+            throw ApiException.unprocessable("El total debe cubrir las sesiones ya atendidas.");
+        }
+        if (req.totalCost() != null && req.totalCost() < plan.totalPaid()) {
+            throw ApiException.unprocessable("El precio pactado debe cubrir los abonos registrados.");
+        }
+        LocalDate start = req.startsOn() == null ? plan.getStartsOn() : req.startsOn();
+        String frequency = req.frequency() == null ? plan.getFrequency() : req.frequency();
+        Integer perPeriod = req.sessionsPerPeriod() == null ? plan.getSessionsPerPeriod() : req.sessionsPerPeriod();
+        LocalDate end = plan.getEstimatedEnd();
+        Boolean manualEnd = req.manualEnd() == null ? plan.getManualEnd() : req.manualEnd();
+        boolean scheduleChanged = req.startsOn() != null || req.frequency() != null || req.sessionsPerPeriod() != null
+                || req.manualEnd() != null || req.estimatedEnd() != null
+                || !java.util.Objects.equals(sessions, plan.getEstimatedSessions());
+        if (frequency != null && scheduleChanged) {
+            LocalDate manual = Boolean.TRUE.equals(manualEnd)
+                    ? (req.estimatedEnd() == null ? end : req.estimatedEnd()) : null;
+            end = resolveEnd(start, sessions, frequency, perPeriod == null ? 1 : perPeriod, manual);
+        } else if (req.estimatedEnd() != null) {
+            if (start == null || req.estimatedEnd().isBefore(start)) {
+                throw ApiException.unprocessable("El fin previsto debe ser igual o posterior al inicio.");
+            }
+            end = req.estimatedEnd();
+        }
+        plan.updateProgress(req.status(), sessions);
+        plan.updateAgreement(start, end, frequency, perPeriod, manualEnd, req.totalCost());
         return Mappers.toDto(plan);
+    }
+
+    private int defaultSessions(co.graciaosorio.clinica.domain.Treatment treatment, LocalDate start) {
+        if ("single".equals(treatment.getFrequency())) return 1;
+        int count = treatment.getDurationCount();
+        LocalDate end = "weeks".equals(treatment.getDurationUnit()) ? start.plusWeeks(count) : start.plusMonths(count);
+        int periods = "monthly".equals(treatment.getFrequency()) ? count
+                : (int) Math.round(ChronoUnit.DAYS.between(start, end) / 7.0);
+        return periods * treatment.getSessionsPerPeriod();
+    }
+
+    private LocalDate resolveEnd(LocalDate start, Integer sessions, String frequency, int perPeriod, LocalDate manual) {
+        if (start == null || sessions == null || sessions < 1 || sessions > 20000 ||
+                !List.of("single", "weekly", "monthly").contains(frequency) ||
+                perPeriod < 1 || perPeriod > ("weekly".equals(frequency) ? 7 : 28) ||
+                ("single".equals(frequency) && (sessions != 1 || perPeriod != 1))) {
+            throw ApiException.unprocessable("Revisa la frecuencia, el inicio y las sesiones previstas.");
+        }
+        if (manual != null) {
+            if (manual.isBefore(start)) throw ApiException.unprocessable("El fin previsto debe ser igual o posterior al inicio.");
+            return manual;
+        }
+        if ("single".equals(frequency)) return start;
+        int period = (sessions - 1) / perPeriod;
+        int index = (sessions - 1) % perPeriod;
+        if ("weekly".equals(frequency)) return start.plusWeeks(period).plusDays(index * 7 / perPeriod);
+        LocalDate periodStart = start.plusMonths(period);
+        long days = ChronoUnit.DAYS.between(periodStart, start.plusMonths(period + 1L));
+        return periodStart.plusDays(index * days / perPeriod);
+    }
+
+    private TreatmentPlan findForUpdate(Long id) {
+        return plans.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Plan", id));
     }
 
     /** Registra un abono. No puede superar el saldo pendiente del tratamiento. */
     @Transactional
     public PlanDto addPayment(Long planId, PaymentRequest req) {
-        TreatmentPlan plan = find(planId);
+        TreatmentPlan plan = findForUpdate(planId);
         long pending = plan.pending();
         if (req.amount() > pending) {
             throw ApiException.unprocessable(
@@ -107,7 +162,9 @@ public class PaymentService {
         }
 
         LocalDate date = req.date() != null ? req.date() : LocalDate.now(clock);
-        plan.addPayment(new Payment(plan, date, concept(plan, req), req.amount(), req.method()));
+        Payment payment = new Payment(plan, date, concept(plan, req), req.amount(), req.method());
+        payment.snapshotBalance(plan.getTotalCost(), pending);
+        plan.addPayment(payment);
         plans.flush();
         return Mappers.toDto(plan);
     }
@@ -127,13 +184,14 @@ public class PaymentService {
             }
             paidBefore += p.getAmount();
         }
-        long previousBalance = plan.getTotalCost() - paidBefore;
+        long receiptTotal = payment.getAgreedTotal() == null ? plan.getTotalCost() : payment.getAgreedTotal();
+        long previousBalance = payment.getBalanceBefore() == null ? receiptTotal - paidBefore : payment.getBalanceBefore();
         long balanceAfterPayment = previousBalance - payment.getAmount();
 
         String receiptNumber = "RC-" + String.format("%05d", payment.getId());
         String amountFormatted = Formats.cop(payment.getAmount());
         String amountInWords = Formats.numberToWordsCOP(payment.getAmount());
-        String totalPlanCostFormatted = Formats.cop(plan.getTotalCost());
+        String totalPlanCostFormatted = Formats.cop(receiptTotal);
         String previousBalanceFormatted = Formats.cop(previousBalance);
         String balanceAfterPaymentFormatted = Formats.cop(balanceAfterPayment);
 
@@ -164,7 +222,7 @@ public class PaymentService {
                 amountFormatted,
                 amountInWords,
                 payment.getMethod(),
-                plan.getTotalCost(),
+                receiptTotal,
                 totalPlanCostFormatted,
                 previousBalance,
                 previousBalanceFormatted,

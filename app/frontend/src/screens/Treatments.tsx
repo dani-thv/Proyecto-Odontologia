@@ -1,5 +1,6 @@
+import CopInput from "@/components/CopInput";
 import { useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { FormEvent } from "react";
 import { useClinic } from "@/state/ClinicContext";
 import { useToast } from "@/components/Toast";
 import TreatmentArt from "@/components/TreatmentArt";
@@ -108,7 +109,7 @@ export function TreatmentEditor({ treatment, onSave, onClose }: { treatment?: Tr
     (treatment?.defaultDurationMin ?? 60) % 60 === 0
       ? (treatment?.defaultDurationMin ?? 60) / 60 : treatment?.defaultDurationMin,
   ));
-  const [price, setPrice] = useState(treatment?.basePrice?.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") ?? "");
+  const [price, setPrice] = useState(treatment?.basePrice?.toString() ?? "");
   const [frequency, setFrequency] = useState<TreatmentFrequency>(treatment?.frequency ?? "single");
   const [sessions, setSessions] = useState(treatment?.sessionsPerPeriod ?? 1);
   const [unit, setUnit] = useState<"weeks" | "months" | "years">(
@@ -125,26 +126,7 @@ export function TreatmentEditor({ treatment, onSave, onClose }: { treatment?: Tr
     durationUnit: frequency === "single" ? null : unit === "years" ? "months" : unit };
   const { estimatedSessions } = treatmentEstimate(input, clinicTime().today);
 
-  const changePrice = (event: ChangeEvent<HTMLInputElement>) => {
-    const element = event.currentTarget;
-    const raw = element.value;
-    if (!/^[\d.]*$/.test(raw)) return;
-    const digits = raw.replace(/\D/g, "");
-    if (digits.length > 12) return;
-    const digitsBeforeCaret = raw.slice(0, element.selectionStart ?? raw.length).replace(/\D/g, "").length;
-    const formatted = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    let caret = 0;
-    let seen = 0;
-    while (caret < formatted.length && seen < digitsBeforeCaret) {
-      if (formatted[caret] !== ".") seen += 1;
-      caret += 1;
-    }
-    if (formatted === price && formatted[caret] === "." &&
-        (event.nativeEvent as InputEvent).inputType === "deleteContentForward") caret += 1;
-    element.value = formatted;
-    element.setSelectionRange(caret, caret);
-    setPrice(formatted);
-  };
+
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -207,7 +189,7 @@ export function TreatmentEditor({ treatment, onSave, onClose }: { treatment?: Tr
         <p className="mt-1 text-xs text-slate-600">Tiempo reservado en la agenda para cada sesión.</p>
       </fieldset>
       <Field label="Precio total de referencia (COP)" prefix={<span className="grid size-6 place-items-center rounded-md bg-emerald-100 text-sm font-bold text-emerald-800">$</span>}>
-        <input className="input pl-10! tabular-nums" inputMode="numeric" value={price} onChange={changePrice} placeholder="150.000" autoComplete="off" />
+        <CopInput className="input pl-10! tabular-nums" value={price} onValueChange={setPrice} placeholder="150.000" autoComplete="off" />
       </Field>
       <div className="flex items-center gap-3 rounded-xl border border-sky-100 bg-brand-soft p-3" aria-live="polite">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white text-brand"><CalendarIcon size={19} /></span>

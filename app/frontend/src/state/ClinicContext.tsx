@@ -1,3 +1,4 @@
+import { ApiError } from "@/api/http";
 import { clinicTime, useClinicClock } from "@/hooks/useClinicClock";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -148,21 +149,30 @@ export function ClinicProvider({ children, repository, initialData, serverEnable
       async updateAppointmentStatus(id, status) {
         const updated = await repo.updateAppointmentStatus(id, status);
         setData((d) => ({ ...d, appointments: d.appointments.map((a) => a.id === id ? updated : a) }));
+        await refreshSchedule().catch(() => {});
         return updated;
       },
       async addAppointment(input, fromPendingId) {
-        const created = await repo.addAppointment(input, fromPendingId);
+        const { savedPlan, ...created } = await repo.addAppointment(input, fromPendingId).catch(async (error: unknown) => {
+          if (error instanceof ApiError && error.status === 409) await refreshSchedule().catch(() => {});
+          throw error;
+        });
+        if (savedPlan) setData((d) => ({ ...d, plans: [...d.plans.filter((plan) => plan.id !== savedPlan.id), savedPlan] }));
         await refreshSchedule().catch(() => setData((d) => ({ ...d, appointments: [...d.appointments, created] })));
         return created;
       },
       async updateAppointment(id, input) {
-        const updated = await repo.updateAppointment(id, input);
+        const { savedPlan, ...updated } = await repo.updateAppointment(id, input).catch(async (error: unknown) => {
+          if (error instanceof ApiError && error.status === 409) await refreshSchedule().catch(() => {});
+          throw error;
+        });
         setData((d) => {
           const previous = d.appointments.find((a) => a.id === id);
           const patients = previous && previous.doctorId !== updated.doctorId
             ? d.patients.map((p) => p.id === updated.patientId ? { ...p, doctorId: updated.doctorId } : p)
             : d.patients;
-          return { ...d, patients, appointments: d.appointments.map((a) => a.id === id ? updated : a) };
+          const plans = savedPlan ? [...d.plans.filter((plan) => plan.id !== savedPlan.id), savedPlan] : d.plans;
+          return { ...d, patients, plans, appointments: d.appointments.map((a) => a.id === id ? updated : a) };
         });
         await refreshSchedule().catch(() => {});
       },

@@ -1,5 +1,5 @@
-import type { Appointment, AppointmentInput } from "@/types";
-import { weekdayIndex } from "./dates";
+import type { Appointment, AppointmentInput, Reminder } from "@/types";
+import { addDays, weekdayIndex } from "./dates";
 import { formatTime } from "./format";
 
 /** Horario de la clínica: L–V 8:00–18:00, sábado 8:00–14:00, domingo cerrado. */
@@ -65,4 +65,45 @@ export function validateAppointment(
     }
   }
   return null;
+}
+
+/** Horarios ofrecidos por el formulario, según la jornada y la agenda del profesional. */
+export function availableStartTimes(
+  candidate: Pick<AppointmentInput, "date" | "doctorId" | "durationMin" | "status">,
+  appointments: Appointment[],
+  ignoreId?: string,
+  originalStart?: number,
+  step = 5,
+): string[] {
+  const closing = closingHour(candidate.date);
+  if (closing == null) return [];
+  const occupied = candidate.status === "cancelled" ? [] : appointments.filter((a) =>
+    a.id !== ignoreId && a.date === candidate.date && a.doctorId === candidate.doctorId && a.status !== "cancelled");
+  const first = OPEN_HOUR * 60;
+  const last = closing * 60 - candidate.durationMin;
+  const starts = [];
+  for (let minute = first; minute <= last; minute += step) starts.push(minute);
+  // Una cita anterior al selector puede empezar en un minuto fuera de la cuadrícula.
+  if (originalStart != null && originalStart >= first && originalStart <= last && !starts.includes(originalStart)) {
+    starts.push(originalStart);
+    starts.sort((a, b) => a - b);
+  }
+  return starts.filter((minute) => occupied.every((a) =>
+    minute >= endMinutes(a) || minute + candidate.durationMin <= toMinutes(a.startHour, a.startMin),
+  )).map((minute) => formatTime(Math.floor(minute / 60), minute % 60));
+}
+
+export function nextClinicDay(today: string) {
+  return addDays(today, weekdayIndex(today) === 5 ? 2 : 1);
+}
+
+export function nextClinicReminders(appointments: Appointment[], reminders: Reminder[], today: string) {
+  const date = nextClinicDay(today);
+  const visits = new Map(appointments.filter((a) => a.date === date &&
+    (a.status === "pending" || a.status === "confirmed" || a.status === "urgent")).map((a) => [a.id, a]));
+  return reminders.flatMap((reminder) => {
+    const appointment = visits.get(reminder.appointmentId);
+    return appointment ? [{ reminder, appointment }] : [];
+  }).sort((a, b) => toMinutes(a.appointment.startHour, a.appointment.startMin) -
+    toMinutes(b.appointment.startHour, b.appointment.startMin));
 }

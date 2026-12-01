@@ -1,3 +1,4 @@
+import PatientSummary from "@/components/PatientSummary";
 import PatientTreatments from "@/components/PatientTreatments";
 import { useMemo, useState } from "react";
 import type { Patient } from "@/types";
@@ -232,34 +233,7 @@ export default function Patients() {
             </>
           }
         >
-          <div className="mb-1.5 flex items-center gap-3.5">
-            <PersonAvatar patientId={selected.id} size={48} />
-            <div>
-              <h3 className="text-base font-extrabold text-slate-800">{selected.name}</h3>
-              <p className="text-[12.5px] text-slate-500">C.C. {selected.cedula}</p>
-            </div>
-          </div>
-
-          <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3">
-            <div>
-              <dt className="text-[11px] font-bold uppercase text-slate-400">Doctor asignado</dt>
-              <dd className="mt-0.5 text-[13px] font-semibold text-slate-800">{doctorById(selected.doctorId).name}</dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase text-slate-400">Teléfono</dt>
-              <dd className="mt-0.5 text-[13px] font-semibold text-brand">{selected.phone}</dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase text-slate-400">Última visita</dt>
-              <dd className="mt-0.5 text-[13px] text-slate-700">{selected.lastVisit ? formatShortDate(selected.lastVisit) : "—"}</dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase text-slate-400">Próxima cita</dt>
-              <dd className={`mt-0.5 text-[13px] font-bold ${selected.nextAppt ? "text-brand" : "text-slate-400"}`}>
-                {selected.nextAppt ? formatShortDate(selected.nextAppt) : "Sin cita agendada"}
-              </dd>
-            </div>
-          </dl>
+          <PatientSummary patient={selected} nextDate={selected.nextAppt} />
 
           <PatientTreatments key={selected.id} patient={selected} />
 

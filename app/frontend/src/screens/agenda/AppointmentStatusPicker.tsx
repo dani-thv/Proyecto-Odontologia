@@ -51,7 +51,7 @@ export default function AppointmentStatusPicker({ value, onChange, disabled }: {
       <StatusIcon status={value} /><span id={`${id}-value`} className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{STATUS[value].label}</span>
       <ChevronDownIcon size={16} className="shrink-0 text-slate-500" />
     </button>
-    {open && <div className="absolute bottom-full left-0 z-20 mb-1 w-max max-w-[min(90vw,320px)] min-w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+    {open && <div className="mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
       <div id={`${id}-options`} role="listbox" aria-label="Estado de la cita">
         {options.map((status) => <button key={status} type="button" role="option" aria-selected={status === value}
           onClick={() => { onChange(status); setOpen(false); trigger.current?.focus(); }}

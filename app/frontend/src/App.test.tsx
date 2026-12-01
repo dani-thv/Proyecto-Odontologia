@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setMobileViewport } from "@/test/setup";
@@ -22,6 +22,35 @@ describe("App", () => {
     expect(document.title).toBe("Agenda · García & Osorio");
   });
 
+  it("abre en Agenda la cita concreta que se elige desde Inicio", async () => {
+    const user = userEvent.setup();
+    renderApp(<App />, { route: "/inicio" });
+    await user.click(screen.getByRole("link", { name: "Ver cita de Mateo Sierra" }));
+    const editor = within(await screen.findByRole("dialog", { name: "Editar cita" }));
+    expect(editor.getByLabelText("Paciente *")).toHaveValue("Mateo Sierra");
+    expect(editor.getByRole("textbox", { name: "Hora de inicio" })).toHaveValue("09:00");
+    expect(screen.getByRole("tab", { name: /Dra. Liliana/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("incorpora una cita nueva pendiente al panel de la próxima jornada", async () => {
+    const user = userEvent.setup();
+    renderApp(<App />, { route: "/agenda" });
+    await user.click(screen.getByRole("button", { name: "Nueva cita" }));
+    const editor = within(screen.getByRole("dialog", { name: "Nueva cita" }));
+    await user.type(editor.getByLabelText("Paciente *"), "Nicolás");
+    await user.click(editor.getByRole("option", { name: /Nicolás Rojas/ }));
+    await user.click(editor.getByRole("button", { name: /^Fecha:/ }));
+    await user.click(editor.getByRole("button", { name: /jueves, 26 de noviembre/i }));
+    await user.click(editor.getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(editor.getByRole("button", { name: "15:00" }));
+    await user.click(editor.getByRole("button", { name: "Guardar cita" }));
+    await user.click(screen.getByRole("link", { name: "Inicio" }));
+    const reminders = within(screen.getByRole("region", { name: "Recordatorios de la próxima jornada" }));
+    await user.click(reminders.getByRole("button", { name: "Confirmar cita de Nicolás Rojas" }));
+    expect(reminders.queryByRole("button", { name: "Confirmar cita de Nicolás Rojas" })).not.toBeInTheDocument();
+    expect(reminders.getByText("1 pendientes")).toBeInTheDocument();
+  });
+
   it("navega entre pantallas por URL y por el menú", async () => {
     const user = userEvent.setup();
     renderApp(<App />, { route: "/inicio" });
@@ -39,8 +68,8 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: /Nueva cita/ }));
     await user.type(screen.getByLabelText("Paciente *"), "Nicolás");
     await user.click(screen.getByRole("option", { name: /Nicolás Rojas/ }));
-    await user.clear(screen.getByLabelText("Hora de inicio"));
-    await user.type(screen.getByLabelText("Hora de inicio"), "16:00");
+    await user.click(screen.getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(screen.getByRole("button", { name: "16:00" }));
     await user.click(screen.getByRole("button", { name: "Guardar cita" }));
     await user.click(screen.getByRole("link", { name: "Inicio" }));
     await user.click(screen.getByRole("link", { name: "Agenda" }));

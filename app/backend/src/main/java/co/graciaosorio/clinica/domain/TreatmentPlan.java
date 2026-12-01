@@ -56,6 +56,11 @@ public class TreatmentPlan {
     private Integer estimatedSessions;
     @Column(name = "session_minutes")
     private Integer sessionMinutes;
+    private String frequency;
+    @Column(name = "sessions_per_period")
+    private Integer sessionsPerPeriod;
+    @Column(name = "manual_end")
+    private Boolean manualEnd;
     private String status = "active";
 
     public void schedule(Treatment treatment, LocalDate startsOn, LocalDate estimatedEnd, int sessions) {
@@ -70,6 +75,20 @@ public class TreatmentPlan {
         this.status = status;
         if (estimatedSessions != null) this.estimatedSessions = estimatedSessions;
     }
+
+    public void updateAgreement(LocalDate start, LocalDate end, String frequency, Integer perPeriod,
+                                Boolean manualEnd, Long totalCost) {
+        this.startsOn = start;
+        this.estimatedEnd = end;
+        this.frequency = frequency;
+        this.sessionsPerPeriod = perPeriod;
+        this.manualEnd = manualEnd;
+        if (totalCost != null) this.totalCost = totalCost;
+    }
+
+    public String getFrequency() { return frequency; }
+    public Integer getSessionsPerPeriod() { return sessionsPerPeriod; }
+    public Boolean getManualEnd() { return manualEnd; }
 
     public Treatment getTreatment() { return treatment; }
     public LocalDate getStartsOn() { return startsOn; }

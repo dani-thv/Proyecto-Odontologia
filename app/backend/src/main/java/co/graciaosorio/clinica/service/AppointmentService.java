@@ -41,16 +41,20 @@ public class AppointmentService {
     private final PendingRescheduleRepository pending;
     private final TreatmentPlanRepository plans;
     private final Clock clock;
+    private final PaymentService paymentService;
+    private final ReminderService reminderService;
 
     public AppointmentService(AppointmentRepository appointments, DoctorRepository doctors,
                               PatientRepository patients, PendingRescheduleRepository pending,
-                              TreatmentPlanRepository plans, Clock clock) {
+                              TreatmentPlanRepository plans, Clock clock, PaymentService paymentService, ReminderService reminderService) {
         this.appointments = appointments;
         this.doctors = doctors;
         this.patients = patients;
         this.pending = pending;
         this.plans = plans;
         this.clock = clock;
+        this.paymentService = paymentService;
+        this.reminderService = reminderService;
     }
 
     public List<AppointmentDto> list(LocalDate from, LocalDate to, String doctorId) {
@@ -84,9 +88,13 @@ public class AppointmentService {
      */
     @Transactional
     public AppointmentDto create(AppointmentRequest req, Long fromPendingId) {
+        var existing = previousRequest(req);
+        if (existing != null) return appointmentResult(existing, req);
         Appointment appointment = new Appointment();
-        apply(appointment, req, null);
+        apply(appointment, req, null, resolvePlanId(req));
+        appointment.setRequestKey(req.newPlan() == null ? null : req.requestKey());
         Appointment saved = appointments.save(appointment);
+        reminderService.sync(saved, false);
 
         if (fromPendingId != null) {
             pending.deleteById(fromPendingId);
@@ -94,23 +102,56 @@ public class AppointmentService {
         if (saved.getPatient() != null) {
             pending.deleteByPatientId(saved.getPatient().getId());
         }
-        return Mappers.toDto(saved);
+        return appointmentResult(saved, req);
     }
 
     @Transactional
     public AppointmentDto update(Long id, AppointmentRequest req) {
-        Appointment appointment = find(id);
+        var existing = previousRequest(req);
+        if (existing != null) {
+            if (!existing.getId().equals(id)) throw ApiException.unprocessable("La solicitud corresponde a otra cita.");
+            return appointmentResult(existing, req);
+        }
+        Appointment appointment = findForUpdate(id);
+        boolean rescheduled = !appointment.getDate().equals(req.date())
+                || !appointment.getStartTime().equals(LocalTime.of(req.startHour(), req.startMin()));
         String previousDoctorId = appointment.getDoctor().getId();
-        apply(appointment, req, id);
+        apply(appointment, req, id, resolvePlanId(req));
+        if (req.newPlan() != null) appointment.setRequestKey(req.requestKey());
         if (appointment.getPatient() != null && !previousDoctorId.equals(appointment.getDoctor().getId())) {
             appointment.getPatient().assignDoctor(appointment.getDoctor());
         }
-        return Mappers.toDto(appointment);
+        reminderService.sync(appointment, rescheduled);
+        return appointmentResult(appointment, req);
+    }
+
+    private AppointmentDto appointmentResult(Appointment appointment, AppointmentRequest request) {
+        return Mappers.toDto(appointment, request.newPlan() == null ? null : Mappers.toDto(appointment.getPlan()));
+    }
+
+    private Appointment previousRequest(AppointmentRequest req) {
+        if (req.newPlan() == null) return null;
+        if (req.requestKey() == null || req.requestKey().isBlank() ||
+                req.patientId() == null || !req.patientId().equals(req.newPlan().patientId()) ||
+                req.newPlan().treatmentId() == null || req.newPlan().treatmentId().isBlank() || req.planId() != null) {
+            throw ApiException.unprocessable("Revisa los datos del plan y de la cita.");
+        }
+        Long patientId = Formats.id(req.patientId(), "paciente");
+        patients.findForUpdate(patientId).orElseThrow(() -> ApiException.notFound("Paciente", patientId));
+        Appointment previous = appointments.findByRequestKey(req.requestKey()).orElse(null);
+        if (previous != null && !previous.getPatient().getId().equals(patientId)) {
+            throw ApiException.unprocessable("La solicitud corresponde a otro paciente.");
+        }
+        return previous;
+    }
+
+    private String resolvePlanId(AppointmentRequest req) {
+        return req.newPlan() == null ? req.planId() : paymentService.create(req.newPlan()).id();
     }
 
     @Transactional
     public AppointmentDto updateStatus(Long id, AppointmentStatus status) {
-        Appointment appointment = find(id);
+        Appointment appointment = findForUpdate(id);
         if (status != AppointmentStatus.CANCELLED) {
             // Reactivar una cita cancelada puede chocar con otra que ocupó su horario.
             ClinicSchedule.requireNoConflict(
@@ -120,6 +161,7 @@ public class AppointmentService {
         requireAttendance(appointment, status);
         if (status == AppointmentStatus.ATTENDED || status == AppointmentStatus.CANCELLED) appointment.keepScheduledDate();
         appointment.setStatus(status);
+        reminderService.sync(appointment, false);
         return Mappers.toDto(appointment);
     }
 
@@ -133,12 +175,16 @@ public class AppointmentService {
     }
 
 
+    private Appointment findForUpdate(Long id) {
+        return appointments.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Cita", id));
+    }
+
     @Transactional
     public void delete(Long id) {
         appointments.delete(find(id));
     }
 
-    private void apply(Appointment target, AppointmentRequest req, Long ignoreId) {
+    private void apply(Appointment target, AppointmentRequest req, Long ignoreId, String planId) {
         Doctor doctor = doctors.findById(req.doctorId())
                 .orElseThrow(() -> ApiException.unprocessable("El doctor '" + req.doctorId() + "' no existe."));
         Patient patient = req.patientId() == null || req.patientId().isBlank()
@@ -150,9 +196,9 @@ public class AppointmentService {
         }
 
         TreatmentPlan previous = target.getPlan();
-        TreatmentPlan plan = req.planId() == null || req.planId().isBlank() ? null
-                : plans.findById(Formats.id(req.planId(), "plan")).orElseThrow(
-                        () -> ApiException.notFound("Plan", req.planId()));
+        TreatmentPlan plan = planId == null || planId.isBlank() ? null
+                : plans.findById(Formats.id(planId, "plan")).orElseThrow(
+                        () -> ApiException.notFound("Plan", planId));
         boolean samePlan = plan != null && previous != null && Objects.equals(previous.getId(), plan.getId());
         if (plan != null && (patient == null || !plan.getPatient().getId().equals(patient.getId()))) {
             throw ApiException.unprocessable("El tratamiento debe pertenecer al paciente seleccionado.");

@@ -12,5 +12,9 @@ public interface TreatmentPlanRepository extends JpaRepository<TreatmentPlan, Lo
 
     List<TreatmentPlan> findByPatientIdOrderByIdAsc(Long patientId);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select p from TreatmentPlan p where p.id = :id")
+    java.util.Optional<TreatmentPlan> findForUpdate(Long id);
+
     boolean existsByPatientId(Long patientId);
 }

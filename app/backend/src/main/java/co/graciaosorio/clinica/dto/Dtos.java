@@ -78,10 +78,11 @@ public final class Dtos {
     // ── Citas ──
     public record AppointmentDto(String id, String patientId, String patient, String treatment, String doctorId,
                                  LocalDate date, int startHour, int startMin, int durationMin,
-                                 AppointmentStatus status, String patientPhone, String whatsappUrl, String planId) {
+                                 AppointmentStatus status, String patientPhone, String whatsappUrl, String planId,
+                                 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) PlanDto savedPlan) {
         public AppointmentDto(String id, String patientId, String patient, String treatment, String doctorId,
                               LocalDate date, int startHour, int startMin, int durationMin, AppointmentStatus status) {
-            this(id, patientId, patient, treatment, doctorId, date, startHour, startMin, durationMin, status, null, null, null);
+            this(id, patientId, patient, treatment, doctorId, date, startHour, startMin, durationMin, status, null, null, null, null);
         }
     }
 
@@ -94,7 +95,8 @@ public final class Dtos {
             @Min(0) @Max(23) int startHour,
             @Min(0) @Max(59) int startMin,
             @Min(5) @Max(480) int durationMin,
-            @NotNull(message = "Selecciona el estado de la cita.") AppointmentStatus status, String planId) {
+            @NotNull(message = "Selecciona el estado de la cita.") AppointmentStatus status, String planId,
+            @jakarta.validation.Valid PlanRequest newPlan, @Size(max = 36) String requestKey) {
     }
 
     public record StatusRequest(@NotNull(message = "Selecciona el estado.") AppointmentStatus status) {
@@ -109,7 +111,7 @@ public final class Dtos {
     }
 
     // ── Pagos y Comprobantes de Recibo ──
-    public record PaymentDto(String id, LocalDate date, String concept, long amount, PaymentMethod method) {
+    public record PaymentDto(String id, LocalDate date, String concept, long amount, PaymentMethod method, Long agreedTotal, Long balanceBefore) {
     }
 
     public record ReceiptDto(
@@ -151,17 +153,22 @@ public final class Dtos {
 
     public record PlanDto(String id, String patientId, String concept, long totalCost, long totalPaid,
                           long pending, List<PaymentDto> payments, String treatmentId, LocalDate startsOn,
-                          LocalDate estimatedEnd, Integer estimatedSessions, Integer sessionMinutes, String status) {
+                          LocalDate estimatedEnd, Integer estimatedSessions, Integer sessionMinutes, String status,
+                          String frequency, Integer sessionsPerPeriod, Boolean manualEnd) {
     }
 
     public record PlanRequest(
             @NotBlank(message = "Selecciona el paciente.") String patientId,
             @NotBlank(message = "Escribe el concepto del tratamiento.") @Size(max = 120) String concept,
-            @PositiveOrZero(message = "El costo no puede ser negativo.") long totalCost,
-            String treatmentId, LocalDate startsOn, @Min(1) @Max(20000) Integer estimatedSessions, LocalDate estimatedEnd) {
+            @PositiveOrZero(message = "El costo no puede ser negativo.") @Max(999999999999L) long totalCost,
+            String treatmentId, LocalDate startsOn, @Min(1) @Max(20000) Integer estimatedSessions, LocalDate estimatedEnd,
+            String frequency, @Min(1) @Max(28) Integer sessionsPerPeriod, Boolean manualEnd) {
     }
 
-    public record PlanProgressRequest(@NotBlank String status, @Min(1) @Max(20000) Integer estimatedSessions) {
+    public record PlanProgressRequest(@NotBlank String status, @Min(1) @Max(20000) Integer estimatedSessions,
+                                      LocalDate startsOn, LocalDate estimatedEnd, String frequency,
+                                      @Min(1) @Max(28) Integer sessionsPerPeriod, Boolean manualEnd,
+                                      @PositiveOrZero @Max(999999999999L) Long totalCost) {
     }
 
     // ── Recordatorios, caja y dashboard ──

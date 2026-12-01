@@ -8,7 +8,8 @@ import jakarta.persistence.Converter;
 
 public enum ReminderStatus {
     PENDING("pending"),
-    CONFIRMED("confirmed");
+    CONFIRMED("confirmed"),
+    DISMISSED("dismissed");
 
     private final String value;
 

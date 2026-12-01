@@ -18,8 +18,8 @@ function DoctorAvatar({ doctor }: { doctor: Doctor }) {
   </svg>;
 }
 
-export default function AppointmentDoctorPicker({ value, onChange, disabled, hint, label = "Profesional", openUp = false }: {
-  value: DoctorId; onChange: (id: DoctorId) => void; disabled: boolean; hint?: string; label?: string; openUp?: boolean;
+export default function AppointmentDoctorPicker({ value, onChange, disabled, hint, label = "Profesional", openUp = false, inFlow = false }: {
+  value: DoctorId; onChange: (id: DoctorId) => void; disabled: boolean; hint?: string; label?: string; openUp?: boolean; inFlow?: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -50,7 +50,7 @@ export default function AppointmentDoctorPicker({ value, onChange, disabled, hin
       <ChevronDownIcon size={16} className="shrink-0 text-slate-500" />
     </button>
     {hint && <p id={`${id}-hint`} className="mt-1 text-[11px] text-slate-500">{hint}</p>}
-    {open && !disabled && <div className={`absolute inset-x-0 z-20 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg ${openUp ? "bottom-full mb-1" : "top-full mt-1"}`}>
+    {open && !disabled && <div className={`overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg ${inFlow ? "mt-1" : openUp ? "absolute inset-x-0 bottom-full z-20 mb-1" : "absolute inset-x-0 top-full z-20 mt-1"}`}>
       <div id={`${id}-list`} role="group" aria-label="Profesionales" className="max-h-48 overflow-y-auto overscroll-contain">
         {DOCTORS.map((doctor) => (
           <button key={doctor.id} type="button" aria-pressed={doctor.id === value}

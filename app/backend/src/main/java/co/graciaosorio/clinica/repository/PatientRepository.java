@@ -11,6 +11,10 @@ import co.graciaosorio.clinica.domain.Patient;
 
 public interface PatientRepository extends JpaRepository<Patient, Long>, JpaSpecificationExecutor<Patient> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Patient p where p.id = :id")
+    Optional<Patient> findForUpdate(Long id);
+
     boolean existsByDocumentId(String documentId);
 
     Optional<Patient> findByDocumentId(String documentId);

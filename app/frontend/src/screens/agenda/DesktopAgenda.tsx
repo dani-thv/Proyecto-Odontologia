@@ -9,7 +9,7 @@ import { formatTime } from "@/utils/format";
 import { OPEN_HOUR } from "@/utils/schedule";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@/components/icons";
 import PendingList from "./PendingList";
-import { SLOTS, SLOT_H, SLOT_MIN, gridColumns, heightPx, isClosedSlot, topPx } from "./layout";
+import { SLOTS, SLOT_H, SLOT_MIN, gridColumns, heightPx, isClosedSlot, topPx, type AgendaDoctor } from "./layout";
 
 const CLOSED_BG =
   "bg-[repeating-linear-gradient(45deg,#f8fafc,#f8fafc_6px,#f1f5f9_6px,#f1f5f9_12px)] cursor-not-allowed";
@@ -17,19 +17,19 @@ const CLOSED_BG =
 interface Props {
   weekStart: string;
   weekDates: string[];
-  doctorId: DoctorId;
-  onDoctorChange: (id: DoctorId) => void;
+  doctorId: AgendaDoctor;
+  onDoctorChange: (id: AgendaDoctor) => void;
   appointments: Appointment[];
   pending: PendingPatient[];
   onPrevWeek: () => void;
   onNextWeek: () => void;
   onToday: () => void;
   onNew: () => void;
-  onCreateAt: (date: string, slotIndex: number) => void;
+  onCreateAt: (date: string, slotIndex: number, professional?: DoctorId) => void;
   onEdit: (id: string) => void;
   onReschedule: (p: PendingPatient) => void;
   onMove: (id: string, date: string, hour: number, min: number) => void | Promise<void>;
-  onDropPending: (p: PendingPatient, date: string, hour: number, min: number) => void | Promise<void>;
+  onDropPending: (p: PendingPatient, date: string, hour: number, min: number, professional?: DoctorId) => void | Promise<void>;
 }
 
 export default function DesktopAgenda(props: Props) {
@@ -42,7 +42,7 @@ export default function DesktopAgenda(props: Props) {
   const draggingId = useRef<string | null>(null);
   const draggingPending = useRef<PendingPatient | null>(null);
   const dragOffsetMin = useRef(0);
-  const [dragOver, setDragOver] = useState<{ date: string; slot: number } | null>(null);
+  const [dragOver, setDragOver] = useState<{ date: string; slot: number; professional: DoctorId } | null>(null);
   const [draggingVisual, setDraggingVisual] = useState<string | null>(null);
 
   const endDrag = () => {
@@ -70,7 +70,7 @@ export default function DesktopAgenda(props: Props) {
     e.dataTransfer.setData("application/json", JSON.stringify(p));
   };
 
-  const onCellDrop = (e: DragEvent, date: string, slotIndex: number) => {
+  const onCellDrop = (e: DragEvent, date: string, slotIndex: number, professional: DoctorId) => {
     e.preventDefault();
     const rawMin = OPEN_HOUR * 60 + slotIndex * SLOT_MIN - dragOffsetMin.current;
     const snapped = Math.max(OPEN_HOUR * 60, Math.round(rawMin / SLOT_MIN) * SLOT_MIN);
@@ -81,8 +81,8 @@ export default function DesktopAgenda(props: Props) {
     const apptId = draggingId.current ?? e.dataTransfer.getData("text/plain");
     endDrag();
 
-    if (pendingPatient) onDropPending(pendingPatient, date, hour, min);
-    else if (apptId) onMove(apptId, date, hour, min);
+    if (pendingPatient) onDropPending(pendingPatient, date, hour, min, professional);
+    else if (apptId && appointments.some((a) => a.id === apptId && a.doctorId === professional)) onMove(apptId, date, hour, min);
   };
 
   const onApptKeyDown = (e: KeyboardEvent, id: string) => {
@@ -92,12 +92,18 @@ export default function DesktopAgenda(props: Props) {
     }
   };
 
+  const all = doctorId === "all";
+  const doctors = all ? DOCTORS : DOCTORS.filter((doctor) => doctor.id === doctorId);
+  const columns = weekDates.flatMap((date) => doctors.map((doctor) => ({ date, doctor })));
+  const template = gridColumns(columns.length);
   const doctorName = DOCTORS.find((d) => d.id === doctorId)?.name ?? "";
 
   return (
     <div className="flex h-[calc(100dvh-104px)] w-full gap-4">
       <div className="flex min-w-0 flex-1 flex-col">
         <div role="tablist" aria-label="Filtrar agenda por doctor" className="mb-3.5 flex gap-2 overflow-x-auto pb-1.5">
+          <button type="button" role="tab" aria-selected={all} className={`doc-tab shrink-0${all ? " active" : ""}`}
+            onClick={() => onDoctorChange("all")}>Todos los profesionales</button>
           {DOCTORS.map((d) => (
             <button
               key={d.id}
@@ -129,21 +135,26 @@ export default function DesktopAgenda(props: Props) {
         </div>
 
         <div className="card card-shadow clinic-feature-panel flex flex-1 flex-col overflow-hidden">
-          <div className="grid shrink-0 border-b border-slate-200 bg-white" style={{ gridTemplateColumns: gridColumns }}>
-            <div className="border-r border-slate-200" />
-            {weekDates.map((date, i) => {
-              const isToday = date === today;
-              return (
-                <div key={date} className={`px-2 py-3 text-center ${i < 5 ? "border-r border-slate-200" : ""} ${isToday ? "bg-brand" : ""}`}>
-                  <p className={`mb-1 text-xs font-semibold ${isToday ? "text-white/85" : "text-slate-400"}`}>{DAY_NAMES[i]}</p>
-                  <p className={`text-base font-bold ${isToday ? "text-white" : "text-slate-800"}`}>{parseISODate(date).getDate()}</p>
-                </div>
-              );
-            })}
-          </div>
+          <div className="agenda-calendar relative min-h-0 flex-1 overflow-auto">
+            <div className="sticky top-0 z-20 grid border-b border-slate-200 bg-white" style={{ gridTemplateColumns: template }}>
+              <div className="sticky left-0 z-10 border-r border-slate-200 bg-white" />
+              {weekDates.map((date, i) => {
+                const isToday = date === today;
+                return (
+                  <div key={date} style={{ gridColumn: `span ${doctors.length}` }} className={`px-2 py-3 text-center ${i < 5 ? "border-r border-slate-200" : ""} ${isToday ? "bg-brand" : ""}`}>
+                    <p className={`mb-1 text-xs font-semibold ${isToday ? "text-white/85" : "text-slate-400"}`}>{DAY_NAMES[i]}</p>
+                    <p className={`text-base font-bold ${isToday ? "text-white" : "text-slate-800"}`}>{parseISODate(date).getDate()}</p>
+                  </div>
+                );
+              })}
+              {all && <>
+                <div className="sticky left-0 z-10 border-r border-t border-slate-200 bg-white" />
+                {columns.map(({ date, doctor }) => <div key={`${date}-${doctor.id}`}
+                  className="border-r border-t border-slate-200 px-1 py-2 text-center text-xs font-semibold text-navy">{doctor.name}</div>)}
+              </>}
+            </div>
 
-          <div className="agenda-calendar relative flex-1 overflow-auto">
-            <div className="relative grid" style={{ gridTemplateColumns: gridColumns, minHeight: SLOTS.length * SLOT_H }}>
+            <div className="relative grid" style={{ gridTemplateColumns: template, minHeight: SLOTS.length * SLOT_H }}>
               <div className="sticky left-0 z-[5] border-r border-slate-200 bg-white">
                 {SLOTS.map((s) => (
                   <div key={s.index} className="flex items-start justify-end border-b border-slate-100 pr-3 pt-0.5" style={{ height: SLOT_H }}>
@@ -152,17 +163,17 @@ export default function DesktopAgenda(props: Props) {
                 ))}
               </div>
 
-              {weekDates.map((date, i) => {
-                const column = appointments.filter((a) => a.date === date);
+              {columns.map(({ date, doctor }, i) => {
+                const column = appointments.filter((a) => a.date === date && a.doctorId === doctor.id);
                 return (
                   <div
-                    key={date}
-                    className={`relative ${i < 5 ? "border-r border-slate-200" : ""} ${date === today ? "bg-brand/[0.02]" : "bg-white"}`}
+                    key={`${date}-${doctor.id}`}
+                    className={`relative ${i < columns.length - 1 ? "border-r border-slate-200" : ""} ${date === today ? "bg-brand/[0.02]" : "bg-white"}`}
                     style={{ minWidth: 140 }}
                   >
                     {SLOTS.map((s) => {
                       const closed = isClosedSlot(date, s);
-                      const isOver = dragOver?.date === date && dragOver.slot === s.index;
+                      const isOver = dragOver?.date === date && dragOver.slot === s.index && dragOver.professional === doctor.id;
                       return (
                         // Las celdas vacías son un atajo con el mouse; el teclado usa el botón "Nueva cita".
                         <div
@@ -173,14 +184,14 @@ export default function DesktopAgenda(props: Props) {
                           style={{ height: SLOT_H }}
                           title={closed ? "Fuera del horario de atención" : "Haz clic para agendar una cita o arrastra un widget aquí"}
                           onDragOver={(e) => {
-                            if (closed) return;
+                            if (closed || (draggingId.current && !appointments.some((a) => a.id === draggingId.current && a.doctorId === doctor.id))) return;
                             e.preventDefault();
                             e.dataTransfer.dropEffect = "move";
-                            setDragOver({ date, slot: s.index });
+                            setDragOver({ date, slot: s.index, professional: doctor.id });
                           }}
                           onDragLeave={() => setDragOver(null)}
-                          onDrop={(e) => !closed && onCellDrop(e, date, s.index)}
-                          onClick={() => !closed && onCreateAt(date, s.index)}
+                          onDrop={(e) => !closed && onCellDrop(e, date, s.index, doctor.id)}
+                          onClick={() => !closed && onCreateAt(date, s.index, doctor.id)}
                         />
                       );
                     })}
@@ -193,7 +204,7 @@ export default function DesktopAgenda(props: Props) {
                           key={a.id}
                           role="button"
                           tabIndex={0}
-                          aria-label={`${a.patient}, ${a.treatment || "sin tratamiento"}, ${formatTime(a.startHour, a.startMin)}, ${st.label}. Enter para editar`}
+                          aria-label={`${a.patient}, ${a.treatment || "sin tratamiento"}, ${formatTime(a.startHour, a.startMin)}, ${st.label}${all ? `, ${doctor.name}` : ""}. Enter para editar`}
                           draggable={a.status !== "attended"}
                           onDragStart={(e) => { e.stopPropagation(); onApptDragStart(e, a); }}
                           onDragEnd={endDrag}
@@ -229,7 +240,7 @@ export default function DesktopAgenda(props: Props) {
                 <span className="text-xs text-slate-500">{STATUS[s].label}</span>
               </div>
             ))}
-            <span className="ml-auto text-[11.5px] text-slate-400">💡 Arrastra cualquier cita para reorganizar la agenda de {doctorName}</span>
+            <span className="ml-auto text-[11.5px] text-slate-400">💡 Arrastra cualquier cita para reorganizar {all ? "el horario de su profesional" : `la agenda de ${doctorName}`}</span>
           </div>
         </div>
       </div>

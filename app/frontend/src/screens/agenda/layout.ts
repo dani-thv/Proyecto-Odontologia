@@ -1,4 +1,5 @@
 import { OPEN_HOUR, WEEKDAY_CLOSE_HOUR, closingHour } from "@/utils/schedule";
+import type { DoctorId } from "@/types";
 import { formatTime } from "@/utils/format";
 
 export const FIRST_HOUR = OPEN_HOUR;
@@ -32,4 +33,5 @@ export const isClosedSlot = (date: string, slot: Slot) => {
   return close === null || slot.hour >= close;
 };
 
-export const gridColumns = `${TIME_COL}px repeat(6, minmax(${MIN_DAY_WIDTH}px, 1fr))`;
+export type AgendaDoctor = DoctorId | "all";
+export const gridColumns = (columns: number) => `${TIME_COL}px repeat(${columns}, minmax(${MIN_DAY_WIDTH}px, 1fr))`;

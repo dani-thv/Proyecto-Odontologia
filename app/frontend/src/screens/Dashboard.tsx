@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useClinic } from "@/state/ClinicContext";
 import { useAccount } from "@/state/AccountContext";
@@ -6,9 +6,11 @@ import { useToast } from "@/components/Toast";
 import { messageOf } from "@/api/http";
 import { useClinicClock } from "@/hooks/useClinicClock";
 import { DOCTORS, doctorById } from "@/constants/doctors";
-import { addDays, formatLongDate, weekdayIndex } from "@/utils/dates";
+import { formatLongDate } from "@/utils/dates";
 import { formatTime, whatsappHref } from "@/utils/format";
-import { toMinutes } from "@/utils/schedule";
+import { nextClinicDay, nextClinicReminders, toMinutes } from "@/utils/schedule";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import type { Appointment } from "@/types";
 import StatusBadge from "@/components/StatusBadge";
 import ClinicLogo from "@/components/ClinicLogo";
 import { CheckIcon, PlusIcon } from "@/components/icons";
@@ -39,7 +41,7 @@ function StatCard({ value, valueColor, dotColor, aside, asideColor = "text-slate
 
 export default function Dashboard() {
   const { today, hour } = useClinicClock();
-  const { appointments, patients, reminders, confirmReminder, dismissReminder } = useClinic();
+  const { appointments, patients, reminders, confirmReminder, dismissReminder, updateAppointmentStatus } = useClinic();
   const { account } = useAccount();
   const navigate = useNavigate();
   const location = useLocation();
@@ -50,10 +52,12 @@ export default function Dashboard() {
     }
   }, [location.key, location.state]);
   const toast = useToast();
+  const [cancelledVisit, setCancelledVisit] = useState<Appointment | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const run = (action: Promise<unknown>) => action.catch((e) => toast(messageOf(e), "error"));
 
+  const tomorrow = nextClinicDay(today);
   const stats = useMemo(() => {
-    const tomorrow = addDays(today, weekdayIndex(today) === 5 ? 2 : 1);
     const active = appointments.filter((a) => a.status !== "cancelled");
     const todayAppointments = active
       .filter((a) => a.date === today)
@@ -71,15 +75,34 @@ export default function Dashboard() {
       tomorrowConfirmed: tomorrowAppts.filter((a) => a.status === "confirmed").length,
       toConfirm: active.filter((a) => a.status === "pending" && a.date >= today).length,
     };
-  }, [appointments, today]);
+  }, [appointments, today, tomorrow]);
 
-  const reminderRows = reminders.flatMap((r) => {
-    const appointment = appointments.find((a) => a.id === r.appointmentId);
-    return appointment ? [{ reminder: r, appointment }] : [];
-  });
+  const reminderRows = nextClinicReminders(appointments, reminders, today);
   const remindersLeft = reminderRows.filter((r) => r.reminder.status === "pending").length;
 
   const newAppointment = () => navigate("/agenda?nueva=1");
+
+  const appointmentLink = (a: Appointment, reschedule = false) =>
+    `/agenda?cita=${encodeURIComponent(a.id)}${reschedule ? "&accion=reagendar" : ""}`;
+  const contactHref = (a: Appointment) => {
+    const phone = patients.find((p) => p.id === a.patientId)?.phone;
+    if (!phone) return null;
+    const message = `Hola ${a.patient}, te contactamos de García & Osorio por tu cita del ${formatLongDate(a.date)} a las ${formatTime(a.startHour, a.startMin)} con ${doctorById(a.doctorId).name}. ¿Podrías confirmarnos tu asistencia?`;
+    return `${whatsappHref(phone)}?text=${encodeURIComponent(message)}`;
+  };
+  const cancelAppointment = async () => {
+    if (!cancelledVisit || cancelling) return;
+    setCancelling(true);
+    try {
+      await updateAppointmentStatus(cancelledVisit.id, "cancelled");
+      setCancelledVisit(null);
+      toast("Cita cancelada");
+    } catch (error) {
+      toast(messageOf(error), "error");
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return (
     <div className="w-full mobile:pb-5">
@@ -90,7 +113,7 @@ export default function Dashboard() {
             ¡{hour < 12 && hour >= 5 ? "Buenos días" : hour >= 12 && hour < 19 ? "Buenas tardes" : "Buenas noches"}, {account?.name}!
           </h2>
           <p>
-            Hoy hay <strong>{stats.today.length} {stats.today.length === 1 ? "cita" : "citas"}</strong> programadas
+            Hoy hay <strong>{stats.today.length} {stats.today.length === 1 ? "cita" : "citas"}</strong> {stats.today.length === 1 ? "programada" : "programadas"}
           </p>
         </div>
           <button type="button" className="btn-orange shrink-0" onClick={newAppointment}>
@@ -127,23 +150,35 @@ export default function Dashboard() {
               <p className="mt-px text-[11px] text-slate-500">{formatLongDate(today)}</p>
             </div>
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-500">
-              {stats.today.length} citas
+              {stats.today.length} {stats.today.length === 1 ? "cita" : "citas"}
             </span>
           </header>
           {stats.today.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-slate-400">No hay citas programadas para hoy.</p>
           ) : (
             <ul>
-              {stats.today.map((a) => (
-                <li key={a.id} className="flex items-center justify-between gap-2.5 border-b border-slate-100 px-5 py-3 last:border-b-0 mobile:px-3.5 mobile:py-2.5">
-                  <time className="w-12 shrink-0 text-[13px] font-bold text-brand">{formatTime(a.startHour, a.startMin)}</time>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13.5px] font-bold leading-tight text-slate-800">{a.patient}</p>
-                    <p className="mt-0.5 truncate text-[11.5px] text-slate-500">{a.treatment} · {doctorById(a.doctorId).name}</p>
-                  </div>
-                  <StatusBadge status={a.status} className="shrink-0 px-[7px] py-0.5 text-[10.5px]" />
-                </li>
-              ))}
+              {stats.today.map((a) => {
+                const contact = contactHref(a);
+                const active = a.status !== "attended";
+                return <li key={a.id} className="border-b border-slate-100 px-5 py-3 last:border-b-0 mobile:px-3.5 mobile:py-2.5">
+                  <Link to={appointmentLink(a)} aria-label={`Ver cita de ${a.patient}`}
+                    className="flex items-center gap-2.5 rounded-md text-inherit no-underline hover:bg-slate-50">
+                    <time className="w-12 shrink-0 text-[13px] font-bold text-brand">{formatTime(a.startHour, a.startMin)}</time>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13.5px] font-bold leading-tight text-slate-800">{a.patient}</p>
+                      <p className="mt-0.5 truncate text-[11.5px] text-slate-500">{a.treatment} · {doctorById(a.doctorId).name}</p>
+                    </div>
+                    <StatusBadge status={a.status} className="shrink-0 px-[7px] py-0.5 text-[10.5px]" />
+                  </Link>
+                  {active && <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                    {contact && <a href={contact} target="_blank" rel="noreferrer" className="btn-ghost min-h-9 text-green-700 no-underline">WhatsApp</a>}
+                    {a.status === "pending" && <button type="button" className="btn-ghost min-h-9 text-green-700"
+                      onClick={() => run(updateAppointmentStatus(a.id, "confirmed"))}>Confirmar</button>}
+                    <Link to={appointmentLink(a, true)} className="btn-ghost min-h-9 text-brand no-underline">Reagendar</Link>
+                    <button type="button" className="btn-ghost min-h-9 text-red-700" onClick={() => setCancelledVisit(a)}>Cancelar cita</button>
+                  </div>}
+                </li>;
+              })}
             </ul>
           )}
           <footer className="border-t border-slate-100 px-5 py-2.5 text-right">
@@ -153,7 +188,8 @@ export default function Dashboard() {
 
         <section id="reminders-section" className="card card-shadow overflow-hidden self-start" aria-labelledby="dash-reminders">
           <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4 mobile:px-3.5 mobile:py-3">
-            <h2 id="dash-reminders" className="text-[15.5px] font-bold text-slate-800 mobile:text-[14.5px]">Recordatorios de la próxima jornada</h2>
+            <div><h2 id="dash-reminders" className="text-[15.5px] font-bold text-slate-800 mobile:text-[14.5px]">Recordatorios de la próxima jornada</h2>
+              <p className="text-xs text-slate-500">{formatLongDate(tomorrow)}</p></div>
             <span className="text-[11.5px] font-bold text-brand">{remindersLeft} pendientes</span>
           </header>
           {reminderRows.length === 0 ? (
@@ -161,16 +197,16 @@ export default function Dashboard() {
           ) : (
             <ul className="flex flex-col gap-2 p-4 mobile:px-3 mobile:py-2">
               {reminderRows.map(({ reminder, appointment: a }) => {
-                const patient = a.patientId ? patients.find((p) => p.id === a.patientId) : undefined;
+                const contact = contactHref(a);
                 return (
                 <li
                   key={reminder.id}
-                  className={`flex items-center justify-between gap-2.5 rounded-lg border border-slate-200 px-3 py-2.5 transition-colors mobile:flex-wrap ${
+                  className={`flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-slate-200 px-3 py-2.5 transition-colors ${
                     reminder.status === "confirmed" ? "bg-green-50" : "bg-white"
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-bold leading-tight text-slate-800">{a.patient}</p>
+                    <Link to={appointmentLink(a)} className="text-[13px] font-bold leading-tight text-slate-800 hover:underline">{a.patient}</Link>
                     <p className="mt-0.5 text-[11px] text-slate-500">
                       {formatTime(a.startHour, a.startMin)} · {doctorById(a.doctorId).name} · {a.treatment}
                     </p>
@@ -180,10 +216,10 @@ export default function Dashboard() {
                       <CheckIcon size={12} strokeWidth={3} /> Confirmado
                     </span>
                   ) : (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {patient?.phone && (
+                    <div className="flex w-full flex-wrap items-center justify-end gap-1.5">
+                      {contact && (
                         <a
-                          href={whatsappHref(patient.phone)}
+                          href={contact}
                           target="_blank"
                           rel="noreferrer"
                           aria-label={`Abrir WhatsApp para ${a.patient}`}
@@ -201,6 +237,9 @@ export default function Dashboard() {
                       >
                         ✓ Confirmar
                       </button>
+                      <Link to={appointmentLink(a, true)} className="px-2 py-1.5 text-[11.5px] font-bold text-brand no-underline">
+                        Reagendar
+                      </Link>
                       <button
                         type="button"
                         onClick={() => run(dismissReminder(reminder.id))}
@@ -219,6 +258,11 @@ export default function Dashboard() {
         </section>
       </div>
 
+      {cancelledVisit && <ConfirmDialog title="Cancelar cita" confirmLabel="Confirmar cancelación"
+        onCancel={() => { if (!cancelling) setCancelledVisit(null); }}
+        onConfirm={() => { void cancelAppointment(); }}>
+        ¿Cancelar la cita de {cancelledVisit.patient} del {formatLongDate(cancelledVisit.date)} a las {formatTime(cancelledVisit.startHour, cancelledVisit.startMin)}?
+      </ConfirmDialog>}
     </div>
   );
 }

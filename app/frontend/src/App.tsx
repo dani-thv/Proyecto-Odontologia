@@ -5,6 +5,7 @@ import { useAccount } from "@/state/AccountContext";
 import { useClinic } from "@/state/ClinicContext";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useClinicClock } from "@/hooks/useClinicClock";
+import { nextClinicReminders } from "@/utils/schedule";
 import { formatLongDate } from "@/utils/dates";
 import ConnectionScreen from "@/components/ConnectionScreen";
 import Sidebar from "@/layout/Sidebar";
@@ -27,7 +28,7 @@ const CLINIC = "García & Osorio";
 export default function App() {
   const { today } = useClinicClock();
   const { account, loading, logout, startDemo } = useAccount();
-  const { reminders, status, demoMode, continueInDemoMode, returnToServer } = useClinic();
+  const { appointments, reminders, status, demoMode, continueInDemoMode, returnToServer } = useClinic();
   const toast = useToast();
   const isMobile = useIsMobile();
   const { pathname } = useLocation();
@@ -80,7 +81,7 @@ export default function App() {
           account={account}
           onLogout={closeSession}
           isMobile={isMobile}
-          pendingReminders={reminders.filter((r) => r.status === "pending").length}
+          pendingReminders={nextClinicReminders(appointments, reminders, today).filter(({ reminder }) => reminder.status === "pending").length}
           demoMode={demoMode}
         />
 

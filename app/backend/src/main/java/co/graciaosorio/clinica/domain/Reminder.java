@@ -29,12 +29,11 @@ public class Reminder {
     protected Reminder() {
     }
 
-    public void confirm() {
-        this.status = ReminderStatus.CONFIRMED;
-        if (appointment.getStatus() != AppointmentStatus.ATTENDED && appointment.getStatus() != AppointmentStatus.CANCELLED) {
-            appointment.setStatus(AppointmentStatus.CONFIRMED);
-        }
+    public Reminder(Appointment appointment) {
+        this.appointment = appointment;
     }
+
+    public void setStatus(ReminderStatus status) { this.status = status; }
 
     public Long getId() { return id; }
     public Appointment getAppointment() { return appointment; }

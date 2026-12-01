@@ -1,5 +1,5 @@
 import type {
-  Appointment, AppointmentInput, Patient, PendingPatient, Payment, Reminder, TreatmentPlan, Treatment,
+  Appointment, AppointmentInput, AppointmentResult, Patient, PendingPatient, Payment, Reminder, TreatmentPlan, Treatment,
 } from "@/types";
 import { request } from "./http";
 import type { ClinicData, ClinicRepository } from "./repository";
@@ -77,11 +77,11 @@ export function createApiRepository(): ClinicRepository {
     }),
 
     addAppointment: (input: AppointmentInput, fromPendingId?: string) =>
-      request<Appointment>(
+      request<AppointmentResult>(
         fromPendingId ? `/api/appointments?fromPendingId=${encodeURIComponent(fromPendingId)}` : "/api/appointments",
         { method: "POST", body: input },
       ),
-    updateAppointment: (id, input) => request<Appointment>(`/api/appointments/${id}`, { method: "PUT", body: input }),
+    updateAppointment: (id, input) => request<AppointmentResult>(`/api/appointments/${id}`, { method: "PUT", body: input }),
     removeAppointment: (id) => request<void>(`/api/appointments/${id}`, { method: "DELETE" }),
     confirmReminder: async (id) => {
       await request<Reminder>(`/api/reminders/${id}/confirm`, { method: "POST" });

@@ -59,6 +59,12 @@ public class Appointment {
     @Column(name = "demo_day_offset")
     private Integer demoDayOffset;
 
+    @Column(name = "request_key")
+    private String requestKey;
+
+    public String getRequestKey() { return requestKey; }
+    public void setRequestKey(String requestKey) { this.requestKey = requestKey; }
+
     public TreatmentPlan getPlan() { return plan; }
     public void assignPlan(TreatmentPlan plan) { this.plan = plan; }
     public void keepScheduledDate() { demoDayOffset = null; }

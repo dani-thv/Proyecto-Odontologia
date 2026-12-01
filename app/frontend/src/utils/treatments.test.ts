@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionLength, treatmentEstimate } from "./treatments";
+import { projectedPlanEnd, sessionLength, treatmentEstimate } from "./treatments";
 
 describe("treatments utils", () => {
   it("estima 1 sesión y misma fecha para tratamientos de sesión única", () => {
@@ -33,7 +33,7 @@ describe("treatments utils", () => {
         },
         "2026-11-01",
       ),
-    ).toEqual({ estimatedSessions: 8, estimatedEnd: "2026-11-28" });
+    ).toEqual({ estimatedSessions: 8, estimatedEnd: "2026-11-25" });
   });
 
   it("calcula sesiones y fecha fin para tratamientos mensuales", () => {
@@ -50,7 +50,17 @@ describe("treatments utils", () => {
         },
         "2026-01-31",
       ),
-    ).toEqual({ estimatedSessions: 12, estimatedEnd: "2027-01-30" });
+    ).toEqual({ estimatedSessions: 12, estimatedEnd: "2026-12-31" });
+  });
+
+  it("recalcula la última sesión desde la primera y conserva el anclaje mensual", () => {
+    expect(projectedPlanEnd("2026-11-30", 12, "monthly")).toBe("2027-10-30");
+    expect(projectedPlanEnd("2026-11-30", 15, "monthly")).toBe("2028-01-30");
+    expect(projectedPlanEnd("2026-11-30", 18, "monthly")).toBe("2028-04-30");
+    expect(projectedPlanEnd("2028-01-31", 2, "monthly")).toBe("2028-02-29");
+    expect(projectedPlanEnd("2028-01-31", 3, "monthly")).toBe("2028-03-31");
+    expect(projectedPlanEnd("2026-11-30", 2, "weekly")).toBe("2026-12-07");
+    expect(projectedPlanEnd("2026-11-30", 2, "weekly", 2)).toBe("2026-12-03");
   });
 
   it("formatea la duración de sesión en horas y minutos", () => {

@@ -46,8 +46,8 @@ describe("errores del servidor en pantalla", () => {
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
     await user.type(within(dialog).getByLabelText("Paciente *"), "Nicolás");
     await user.click(within(dialog).getByRole("option", { name: /Nicolás Rojas/ }));
-    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
-    await user.type(within(dialog).getByLabelText("Hora de inicio"), "15:00");
+    await user.click(within(dialog).getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(within(dialog).getByRole("button", { name: "15:00" }));
     await user.click(within(dialog).getByRole("button", { name: "Guardar cita" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Se cruza con la cita de Otra Persona");
@@ -61,8 +61,8 @@ describe("errores del servidor en pantalla", () => {
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
     await user.type(within(dialog).getByLabelText("Paciente *"), "Nicolás");
     await user.click(within(dialog).getByRole("option", { name: /Nicolás Rojas/ }));
-    await user.clear(within(dialog).getByLabelText("Hora de inicio"));
-    await user.type(within(dialog).getByLabelText("Hora de inicio"), "15:00");
+    await user.click(within(dialog).getByRole("button", { name: "Mostrar horas disponibles" }));
+    await user.click(within(dialog).getByRole("button", { name: "15:00" }));
     await user.click(within(dialog).getByRole("button", { name: "Guardar cita" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("No se pudo conectar con el servidor.");
   });

@@ -41,6 +41,10 @@ public final class Mappers {
     }
 
     public static AppointmentDto toDto(Appointment a) {
+        return toDto(a, null);
+    }
+
+    public static AppointmentDto toDto(Appointment a, PlanDto savedPlan) {
         String phone = a.getPatient() != null ? a.getPatient().getPhone() : null;
         String time = Formats.time(a.getStartTime().getHour(), a.getStartTime().getMinute());
         String msg = "Hola *" + a.getPatientName() + "*, te recordamos tu cita odontológica en Gracia & Osorio el día *"
@@ -50,7 +54,7 @@ public final class Mappers {
                 a.getPatient() == null ? null : String.valueOf(a.getPatient().getId()),
                 a.getPatientName(), a.getTreatment(), a.getDoctor().getId(), a.getDate(),
                 a.getStartTime().getHour(), a.getStartTime().getMinute(), a.getDurationMin(), a.getStatus(),
-                phone, whatsappUrl, a.getPlan() == null ? null : String.valueOf(a.getPlan().getId()));
+                phone, whatsappUrl, a.getPlan() == null ? null : String.valueOf(a.getPlan().getId()), savedPlan);
     }
 
     public static PendingDto toDto(PendingReschedule p) {
@@ -63,7 +67,7 @@ public final class Mappers {
     }
 
     public static PaymentDto toDto(Payment p) {
-        return new PaymentDto(String.valueOf(p.getId()), p.getPaidOn(), p.getConcept(), p.getAmount(), p.getMethod());
+        return new PaymentDto(String.valueOf(p.getId()), p.getPaidOn(), p.getConcept(), p.getAmount(), p.getMethod(), p.getAgreedTotal(), p.getBalanceBefore());
     }
 
     public static PlanDto toDto(TreatmentPlan plan) {
@@ -71,7 +75,8 @@ public final class Mappers {
         return new PlanDto(String.valueOf(plan.getId()), String.valueOf(plan.getPatient().getId()), plan.getConcept(),
                 plan.getTotalCost(), plan.totalPaid(), plan.pending(), payments,
                 plan.getTreatment() == null ? null : String.valueOf(plan.getTreatment().getId()),
-                plan.getStartsOn(), plan.getEstimatedEnd(), plan.getEstimatedSessions(), plan.getSessionMinutes(), plan.getStatus());
+                plan.getStartsOn(), plan.getEstimatedEnd(), plan.getEstimatedSessions(), plan.getSessionMinutes(), plan.getStatus(),
+                plan.getFrequency(), plan.getSessionsPerPeriod(), plan.getManualEnd());
     }
 
     public static ReminderDto toDto(Reminder r) {

@@ -1,5 +1,5 @@
 import type {
-  Appointment, AppointmentInput, Patient, PendingPatient, Payment, Reminder, TreatmentPlan, Treatment, TreatmentInput, AppointmentStatus, PlanProgress,
+  Appointment, AppointmentInput, AppointmentResult, Patient, PendingPatient, Payment, Reminder, TreatmentPlan, Treatment, TreatmentInput, AppointmentStatus, PlanProgress,
 } from "@/types";
 
 export interface ClinicData {
@@ -26,8 +26,8 @@ export interface ClinicRepository {
   loadPending(): Promise<PendingPatient[]>;
   loadReminders(): Promise<Reminder[]>;
 
-  addAppointment(input: AppointmentInput, fromPendingId?: string): Promise<Appointment>;
-  updateAppointment(id: string, input: AppointmentInput): Promise<Appointment>;
+  addAppointment(input: AppointmentInput, fromPendingId?: string): Promise<AppointmentResult>;
+  updateAppointment(id: string, input: AppointmentInput): Promise<AppointmentResult>;
   removeAppointment(id: string): Promise<void>;
   confirmReminder(id: string): Promise<void>;
   dismissReminder(id: string): Promise<void>;

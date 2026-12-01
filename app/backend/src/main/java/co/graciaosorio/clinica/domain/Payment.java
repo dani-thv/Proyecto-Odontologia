@@ -41,6 +41,19 @@ public class Payment {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "agreed_total")
+    private Long agreedTotal;
+    @Column(name = "balance_before")
+    private Long balanceBefore;
+
+    public void snapshotBalance(long agreedTotal, long balanceBefore) {
+        this.agreedTotal = agreedTotal;
+        this.balanceBefore = balanceBefore;
+    }
+
+    public Long getAgreedTotal() { return agreedTotal; }
+    public Long getBalanceBefore() { return balanceBefore; }
+
     protected Payment() {
     }
 

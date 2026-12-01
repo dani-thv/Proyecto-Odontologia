@@ -14,11 +14,11 @@ import AppointmentFormModal from "./AppointmentFormModal";
 import DesktopAgenda from "./DesktopAgenda";
 import MobileAgenda from "./MobileAgenda";
 import PendingList from "./PendingList";
-import { SLOTS } from "./layout";
+import { SLOTS, type AgendaDoctor } from "./layout";
 
 type Editor =
-  | { mode: "create"; draft: Partial<AppointmentInput>; fromPendingId?: string }
-  | { mode: "edit"; id: string; draft?: Partial<AppointmentInput> };
+  | { mode: "create"; draft: Partial<AppointmentInput>; fromPendingId?: string; keepDoctor?: boolean }
+  | { mode: "edit"; id: string; rescheduling?: boolean; draft?: Partial<AppointmentInput> };
 
 export default function Agenda() {
   const { today } = useClinicClock();
@@ -28,7 +28,7 @@ export default function Agenda() {
   const [params, setParams] = useSearchParams();
 
   const [weekStart, setWeekStart] = useState(() => startOfWeek(weekdayIndex(today) === 6 ? addDays(today, 1) : today));
-  const [doctorId, setDoctorId] = useState<DoctorId>("carlos");
+  const [doctorId, setDoctorId] = useState<AgendaDoctor>("carlos");
   const [selectedDate, setSelectedDate] = useState(today);
   const [pendingSheetOpen, setPendingSheetOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -37,10 +37,10 @@ export default function Agenda() {
   const weekDates = useMemo(() => Array.from({ length: 6 }, (_, i) => addDays(weekStart, i)), [weekStart]);
   const activeDate = weekDates.includes(selectedDate) ? selectedDate : weekDates[0]!;
   const defaultDate = isMobile ? activeDate : weekDates.includes(today) ? today : weekDates[0]!;
-  const visible = useMemo(() => appointments.filter((a) => a.doctorId === doctorId), [appointments, doctorId]);
+  const visible = useMemo(() => doctorId === "all" ? appointments : appointments.filter((a) => a.doctorId === doctorId), [appointments, doctorId]);
 
   const openNew = useCallback(
-    () => setEditor({ mode: "create", draft: { date: defaultDate, doctorId } }),
+    () => setEditor({ mode: "create", draft: { date: defaultDate, doctorId: doctorId === "all" ? undefined : doctorId } }),
     [defaultDate, doctorId],
   );
 
@@ -52,6 +52,21 @@ export default function Agenda() {
     }
   }, [params, setParams, openNew]);
 
+  useEffect(() => {
+    const id = params.get("cita");
+    if (!id) return;
+    const appointment = appointments.find((a) => a.id === id);
+    if (!appointment) return;
+    const rescheduling = params.get("accion") === "reagendar" &&
+      appointment.status !== "attended" && appointment.status !== "cancelled";
+    setWeekStart(startOfWeek(appointment.date));
+    setSelectedDate(appointment.date);
+    setDoctorId(appointment.doctorId);
+    setEditor({ mode: "edit", id, rescheduling,
+      draft: rescheduling && appointment.status === "confirmed" ? { status: "pending" } : undefined });
+    setParams({}, { replace: true });
+  }, [appointments, params, setParams]);
+
   const shiftWeek = (days: number) => {
     const next = addDays(weekStart, days);
     setWeekStart(next);
@@ -62,9 +77,12 @@ export default function Agenda() {
     setSelectedDate(today);
   };
 
-  const openCreateAt = (date: string, slotIndex: number) => {
-    const slot = SLOTS[slotIndex]!;
-    setEditor({ mode: "create", draft: { date, doctorId, startHour: slot.hour, startMin: slot.min } });
+  const doctorForDraft = (patientId?: string | null) =>
+    doctorId === "all" ? patients.find((p) => p.id === patientId)?.doctorId : doctorId;
+
+  const openCreateAt = (date: string, slotIndex: number | undefined, professional?: DoctorId) => {
+    const slot = slotIndex === undefined ? undefined : SLOTS[slotIndex];
+    setEditor({ mode: "create", keepDoctor: !!professional, draft: { date, doctorId: professional ?? doctorForDraft(), startHour: slot?.hour, startMin: slot?.min } });
   };
 
   const reschedule = (p: PendingPatient) => {
@@ -72,16 +90,16 @@ export default function Agenda() {
     setEditor({
       mode: "create",
       fromPendingId: p.id,
-      draft: { patientId: p.patientId, patient: p.name, treatment: p.treatment, doctorId, date: defaultDate },
+      draft: { patientId: p.patientId, patient: p.name, treatment: p.treatment, doctorId: doctorForDraft(p.patientId), date: defaultDate },
     });
   };
 
   const label = (date: string) => `${DAY_NAMES[weekdayIndex(date)]} ${parseISODate(date).getDate()}`;
 
-  const dropPending = (p: PendingPatient, date: string, hour: number, min: number) => {
+  const dropPending = (p: PendingPatient, date: string, hour: number, min: number, professional?: DoctorId) => {
     setEditor({
-      mode: "create", fromPendingId: p.id,
-      draft: { patientId: p.patientId, patient: p.name, treatment: p.treatment, doctorId, date, startHour: hour, startMin: min },
+      mode: "create", fromPendingId: p.id, keepDoctor: !!professional,
+      draft: { patientId: p.patientId, patient: p.name, treatment: p.treatment, doctorId: professional ?? doctorForDraft(p.patientId), date, startHour: hour, startMin: min },
     });
   };
 
@@ -153,6 +171,7 @@ export default function Agenda() {
         <AppointmentFormModal
           mode="create"
           initial={editor.draft}
+          keepDoctor={editor.keepDoctor}
           patients={patients}
           appointments={appointments}
           onCreatePatient={createPatientForAppointment}
@@ -171,6 +190,7 @@ export default function Agenda() {
         <AppointmentFormModal
           mode="edit"
           editId={editing.id}
+          focusSchedule={editor.rescheduling}
           initial={{ ...editing, ...editor.draft }}
           patients={patients}
           appointments={appointments}

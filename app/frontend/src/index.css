@@ -741,6 +741,8 @@ select.input {
 .modal {
   background: #ffffff; border-radius: 12px; width: 100%; max-width: 480px;
   box-shadow: 0 20px 60px rgba(0,0,0,0.18);
+  display: flex; flex-direction: column;
+  max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
   animation: modal-in 220ms var(--ease-ui) both;
   border: 1px solid #e2e8f0;
 }
@@ -749,13 +751,16 @@ select.input {
   to   { opacity: 1; transform: scale(1) translateY(0); }
 }
 .modal-header {
+  flex-shrink: 0;
   padding: 16px 22px;
   border-bottom: 1px solid #e2e8f0;
   display: flex; justify-content: space-between; align-items: center;
 }
 .modal-title { font-size: 16px; font-weight: 700; color: #1e293b; }
-.modal-body { padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+.modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+.modal-body > * { flex-shrink: 0; }
 .modal-footer {
+  flex-shrink: 0; flex-wrap: wrap;
   padding: 14px 22px 16px;
   display: flex; gap: 10px; justify-content: flex-end; align-items: center;
   border-top: 1px solid #e2e8f0;
@@ -904,7 +909,7 @@ select.input {
   .btn-orange { padding: 7px 12px; font-size: 12px; }
   .btn-orange svg { width: 12px; height: 12px; }
   
-  .modal { margin: 8px; max-width: calc(100% - 16px); }
+  .modal { margin: 8px; max-height: calc(100dvh - 48px); max-width: calc(100% - 16px); }
   .modal-header, .modal-body, .modal-footer { padding: 12px 16px; }
 }
 
@@ -1271,4 +1276,28 @@ select.input {
   .btn-orange, .nav-item, .bottom-tab-item { transition: none; }
   .bottom-tab-item svg { transition: none; }
   .btn-orange:active, .bottom-tab-item:active, .bottom-tab-item.active svg { transform: none; }
+}
+
+.appointment-popover {
+  max-height: var(--appointment-popover-room, calc(100dvh - 24px));
+  position: fixed;
+  inset: auto;
+  z-index: 230;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: white;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 0.15);
+}
+
+.appointment-time-popover {
+  max-height: min(15rem, var(--appointment-popover-room, 15rem));
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: .75rem;
+  box-shadow: 0 10px 15px -3px rgb(15 23 42 / .12), 0 4px 6px -4px rgb(15 23 42 / .12);
 }

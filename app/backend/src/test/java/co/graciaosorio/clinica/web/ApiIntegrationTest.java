@@ -389,7 +389,7 @@ class ApiIntegrationTest {
 
     @Test
     void deletesAnAppointmentAndItsReminder() throws Exception {
-        perform(get("/api/reminders")).andExpect(jsonPath("$", hasSize(4)));
+        perform(get("/api/reminders")).andExpect(jsonPath("$[?(@.appointmentId=='17')]", hasSize(1)));
         perform(delete("/api/appointments/17")).andExpect(status().isNoContent());
         perform(get("/api/appointments/17")).andExpect(status().isNotFound());
     }
@@ -476,6 +476,64 @@ class ApiIntegrationTest {
         perform(get("/api/patients/1")).andExpect(jsonPath("$.balance", is(600000)));
     }
 
+    @Test
+    void savesTheFirstAppointmentAndPlanTogetherAndReusesTheResultOnRetry() throws Exception {
+        String body = appointmentWithPlan("2026-11-30", 15);
+        String response = postJson("/api/appointments", body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.savedPlan.estimatedEnd", is("2028-01-30")))
+                .andExpect(jsonPath("$.savedPlan.frequency", is("monthly")))
+                .andReturn().getResponse().getContentAsString();
+        var created = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response);
+        String planId = created.get("planId").asText();
+        postJson("/api/appointments", body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id", is(created.get("id").asText())))
+                .andExpect(jsonPath("$.planId", is(planId)));
+        perform(patch("/api/treatment-plans/" + planId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"status":"active","estimatedSessions":12,"manualEnd":false}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimatedEnd", is("2027-10-30")));
+        perform(get("/api/appointments").param("from", "2026-11-30").param("to", "2026-11-30"))
+                .andExpect(jsonPath("$[?(@.planId=='" + planId + "')]", hasSize(1)));
+    }
+
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void leavesNoPlanWhenTheFirstAppointmentConflicts() throws Exception {
+        Integer before = jdbc.queryForObject("SELECT count(*) FROM treatment_plan", Integer.class);
+        postJson("/api/appointments", appointmentWithPlan("2026-09-18", 8))
+                .andExpect(status().isConflict());
+        org.junit.jupiter.api.Assertions.assertEquals(before,
+                jdbc.queryForObject("SELECT count(*) FROM treatment_plan", Integer.class));
+    }
+
+    private String appointmentWithPlan(String date, int hour) {
+        return """
+                {"patientId":"1","patient":"Paciente","doctorId":"carlos","date":"%s",
+                 "startHour":%d,"startMin":0,"durationMin":90,"status":"confirmed",
+                 "requestKey":"test-plan-%s",
+                 "newPlan":{"patientId":"1","treatmentId":"5","concept":"Endodoncia","totalCost":2000000,
+                   "startsOn":"%s","frequency":"monthly","estimatedSessions":15,"manualEnd":false}}
+                """.formatted(date, hour, date, date);
+    }
+
+    @Test
+    void correctsThePriceWithoutChangingAnEarlierReceipt() throws Exception {
+        perform(patch("/api/treatment-plans/1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"active\",\"totalCost\":900000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pending", is(400000)));
+        perform(get("/api/payments/1/receipt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalPlanCost", is(850000)));
+        perform(patch("/api/treatment-plans/1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"active\",\"totalCost\":100000}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
     // ── Reportes ──
 
     @Test
@@ -520,9 +578,42 @@ class ApiIntegrationTest {
     @Test
     void dismissingAReminderKeepsTheAppointment() throws Exception {
         perform(delete("/api/reminders/3")).andExpect(status().isNoContent());
-        perform(get("/api/reminders")).andExpect(jsonPath("$", hasSize(3)));
+        perform(get("/api/reminders")).andExpect(jsonPath("$[?(@.appointmentId=='19')]", hasSize(0)));
         perform(get("/api/appointments/19")).andExpect(status().isOk());
         perform(post("/api/reminders/999/confirm")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void synchronizesNewAndRescheduledRemindersAndKeepsDismissal() throws Exception {
+        String created = postJson("/api/appointments",
+                appointment("1", "Paciente", "carlos", "2026-12-01", 10, 0, 60, "pending"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String appointmentId = json.readTree(created).get("id").asText();
+        String selection = "$[?(@.appointmentId=='" + appointmentId + "')]";
+        String reminders = perform(get("/api/reminders"))
+                .andExpect(jsonPath(selection, hasSize(1)))
+                .andReturn().getResponse().getContentAsString();
+        String reminderId = null;
+        for (var reminder : json.readTree(reminders)) {
+            if (reminder.get("appointmentId").asText().equals(appointmentId)) reminderId = reminder.get("id").asText();
+        }
+        org.junit.jupiter.api.Assertions.assertNotNull(reminderId);
+        perform(delete("/api/reminders/" + reminderId)).andExpect(status().isNoContent());
+        putJson("/api/appointments/" + appointmentId,
+                appointment("1", "Paciente", "carlos", "2026-12-01", 10, 0, 60, "pending"))
+                .andExpect(status().isOk());
+        perform(get("/api/reminders")).andExpect(jsonPath(selection, hasSize(0)));
+        perform(get("/api/appointments/" + appointmentId)).andExpect(status().isOk());
+        putJson("/api/appointments/" + appointmentId,
+                appointment("1", "Paciente", "carlos", "2026-12-02", 10, 0, 60, "pending"))
+                .andExpect(status().isOk());
+        perform(get("/api/reminders")).andExpect(jsonPath(selection, hasSize(1)));
+        perform(post("/api/reminders/" + reminderId + "/confirm")).andExpect(status().isOk());
+        perform(get("/api/appointments/" + appointmentId)).andExpect(jsonPath("$.status", is("confirmed")));
+        perform(patch("/api/appointments/" + appointmentId + "/status").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"cancelled\"}")).andExpect(status().isOk());
+        perform(get("/api/reminders")).andExpect(jsonPath(selection, hasSize(0)));
     }
 
     @Test

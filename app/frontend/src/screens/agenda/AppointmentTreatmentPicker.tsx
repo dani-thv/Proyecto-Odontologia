@@ -15,9 +15,10 @@ interface Props {
   onPlan: (plan: TreatmentPlan | null) => void;
   onTreatment: (treatment: Treatment) => void;
   onAdd: () => void;
+  onCreateTemplate: () => void;
 }
 
-export default function AppointmentTreatmentPicker({ plans, treatments, selectedPlan, selectedTreatment, enabled, disabled, onPlan, onTreatment, onAdd }: Props) {
+export default function AppointmentTreatmentPicker({ plans, treatments, selectedPlan, selectedTreatment, enabled, disabled, onPlan, onTreatment, onAdd, onCreateTemplate }: Props) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -55,11 +56,13 @@ export default function AppointmentTreatmentPicker({ plans, treatments, selected
   };
   const selectedName = selectedPlan?.concept ?? selectedTreatment?.name ?? "Valoración / Sin tratamiento asociado";
   return <div className="relative">
-    <div className="mb-1 flex items-center justify-between gap-2">
+    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
       <label className="form-label mb-0!" htmlFor={id}>Tratamiento</label>
       <button type="button" onClick={onAdd} disabled={disabled} className="inline-flex min-h-9 items-center gap-1 rounded-md border border-brand/20 bg-brand-soft px-2.5 text-xs font-bold text-brand disabled:opacity-50">
         <PlusIcon size={14} /> Agregar tratamiento
       </button>
+      <button type="button" className="btn-ghost min-h-9" disabled={disabled}
+        onClick={onCreateTemplate}>Crear en el catálogo</button>
     </div>
     <div className="relative">
       <SearchIcon size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -71,7 +74,7 @@ export default function AppointmentTreatmentPicker({ plans, treatments, selected
         onChange={(event) => { setQuery(event.target.value); setIndex(-1); setOpen(true); }} onKeyDown={keyboard} />
       {(selectedPlan || selectedTreatment) && <CheckIcon size={17} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-emerald-700" />}
     </div>
-    {open && enabled && <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+    {open && enabled && <div className="mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
       <ul id={`${id}-list`} role="listbox" aria-label="Tratamientos disponibles" className="max-h-52 overflow-y-auto overscroll-contain">
         {results.map((item, i) => {
           const selected = item.kind === "plan" ? selectedPlan?.id === item.id : item.kind === "treatment" ? selectedTreatment?.id === item.id : !selectedPlan && !selectedTreatment;
@@ -84,6 +87,7 @@ export default function AppointmentTreatmentPicker({ plans, treatments, selected
         })}
       </ul>
       {results.length === 0 && <p className="px-3 py-2 text-xs text-slate-600">No se encontraron tratamientos.</p>}
+
     </div>}
   </div>;
 }

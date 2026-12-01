@@ -1,17 +1,24 @@
+import { SLOT_MIN } from "./layout";
+import CopInput from "@/components/CopInput";
 import { useClinic } from "@/state/ClinicContext";
-import { sessionLength, treatmentEstimate } from "@/utils/treatments";
-import { useState } from "react";
+import { projectedPlanEnd, sessionLength, treatmentEstimate } from "@/utils/treatments";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { Appointment, AppointmentInput, AppointmentStatus, DoctorId, Patient, Treatment, TreatmentPlan } from "@/types";
+import type { Appointment, AppointmentInput, AppointmentStatus, DoctorId, Patient, Treatment, TreatmentPlan, TreatmentFrequency } from "@/types";
 import { useClinicClock } from "@/hooks/useClinicClock";
 import { formatTime } from "@/utils/format";
 import { messageOf } from "@/api/http";
-import { validateAppointment } from "@/utils/schedule";
+import { availableStartTimes, closingHour, OPEN_HOUR, toMinutes, validateAppointment } from "@/utils/schedule";
 import Modal from "@/components/Modal";
+import PatientSummary from "@/components/PatientSummary";
+import PatientTreatments from "@/components/PatientTreatments";
+import { nextAppointment } from "@/utils/patients";
 import Field from "@/components/Field";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import PatientFormModal from "@/components/PatientFormModal";
 import { CalendarIcon, ClockIcon, TrashIcon, UsersIcon } from "@/components/icons";
+import AppointmentTimePicker from "./AppointmentTimePicker";
+import AppointmentDatePicker from "./AppointmentDatePicker";
 import AppointmentPatientPicker from "./AppointmentPatientPicker";
 import AppointmentTreatmentPicker from "./AppointmentTreatmentPicker";
 import AppointmentDoctorPicker from "./AppointmentDoctorPicker";
@@ -24,6 +31,8 @@ interface Props {
   patients: Patient[];
   appointments: Appointment[];
   editId?: string;
+  keepDoctor?: boolean;
+  focusSchedule?: boolean;
   onSave: (input: AppointmentInput) => Promise<void>;
   onCreatePatient: (input: Omit<Patient, "id">) => Promise<Patient>;
   onDelete?: () => Promise<void>;
@@ -31,10 +40,10 @@ interface Props {
 }
 
 export default function AppointmentFormModal({
-  mode, initial, patients, appointments, editId, onSave, onCreatePatient, onDelete, onClose,
+  mode, initial, patients, appointments, editId, keepDoctor, focusSchedule, onSave, onCreatePatient, onDelete, onClose,
 }: Props) {
   const { today, time: now } = useClinicClock();
-  const { plans, treatments = [], addPlan, saveTreatment, updateAppointmentStatus } = useClinic();
+  const { plans, treatments = [], saveTreatment, updateAppointmentStatus } = useClinic();
   const [patientQuery, setPatientQuery] = useState(initial.patient ?? "");
   const [patientId, setPatientId] = useState<string | null>(initial.patientId ?? null);
   const [planId, setPlanId] = useState(initial.planId ?? "");
@@ -43,23 +52,46 @@ export default function AppointmentFormModal({
   const [planPrice, setPlanPrice] = useState("");
   const [planEnd, setPlanEnd] = useState("");
   const [planSessions, setPlanSessions] = useState("");
-  const [createdPlan, setCreatedPlan] = useState<TreatmentPlan | null>(null);
+  const [assigningPlan, setAssigningPlan] = useState(false);
+  const [planFrequency, setPlanFrequency] = useState<TreatmentFrequency>("single");
+  const requestKey = useRef<string | null>(null);
   const [doctorId, setDoctorId] = useState<DoctorId>(initial.doctorId ?? "carlos");
   const [date, setDate] = useState(initial.date ?? today);
-  const [time, setTime] = useState(formatTime(initial.startHour ?? 9, initial.startMin ?? 0));
-  const [status, setStatus] = useState<AppointmentStatus>(initial.status ?? "confirmed");
+  const [schedulePanel, setSchedulePanel] = useState<"date" | "time" | null>(null);
+  const [requestedTime, setTime] = useState(formatTime(initial.startHour ?? 9, initial.startMin ?? 0));
+  const [status, setStatus] = useState<AppointmentStatus>(initial.status ?? (mode === "create" ? "pending" : "confirmed"));
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [creatingPatient, setCreatingPatient] = useState(false);
   const [saving, setSaving] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+  const scheduleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusSchedule) scheduleRef.current?.querySelector("button")?.focus();
+  }, [focusSchedule]);
   const selectedPatient = patients.find((patient) => patient.id === patientId);
   const eligiblePlans = plans.filter((plan) => plan.patientId === patientId && plan.sessionMinutes
     && ((plan.status ?? "active") === "active" || plan.id === initial.planId))
     .sort((a, b) => (b.startsOn ?? "").localeCompare(a.startsOn ?? "") || b.id.localeCompare(a.id, undefined, { numeric: true }));
   const selectedPlan = eligiblePlans.find((plan) => plan.id === planId);
-  const estimate = newTreatment && date ? treatmentEstimate(newTreatment, date) : null;
+  const perPeriod = planFrequency === newTreatment?.frequency ? newTreatment.sessionsPerPeriod : 1;
+  const automaticEnd = projectedPlanEnd(date, Number(planSessions), planFrequency, perPeriod);
+  const estimatedEnd = planEnd || automaticEnd;
   const durationMin = selectedPlan && selectedPlan.id === initial.planId && initial.durationMin
     ? initial.durationMin : selectedPlan?.sessionMinutes ?? newTreatment?.defaultDurationMin ?? (initial.planId ? 60 : initial.durationMin ?? 60);
+  const timesFor = (day: string) =>
+    availableStartTimes({ date: day, doctorId, durationMin, status }, appointments, editId, undefined, SLOT_MIN);
+  const choices = timesFor(date);
+  const presets = availableStartTimes({ date, doctorId, durationMin, status }, [], undefined, undefined, SLOT_MIN);
+  const normalizedTime = /^\d:\d{2}$/.test(requestedTime) ? `0${requestedTime}` : requestedTime;
+  const time = choices.includes(normalizedTime) ? normalizedTime : "";
+  const invalidTime = requestedTime.length >= 4 && !time;
+  const closing = closingHour(date);
+  const [hour, minute] = time.split(":").map(Number);
+  const finish = time ? toMinutes(hour!, minute!) + durationMin : null;
   const canAttend = editId && initial.date && initial.startHour != null && initial.status !== "cancelled"
     && `${initial.date}T${formatTime(initial.startHour, initial.startMin ?? 0)}` <= `${today}T${now}`;
 
@@ -80,8 +112,8 @@ export default function AppointmentFormModal({
         .sort((a, b) => (b.startsOn ?? "").localeCompare(a.startsOn ?? "") || b.id.localeCompare(a.id, undefined, { numeric: true }))[0];
       setPlanId(latest?.id ?? "");
       setNewTreatment(null);
-      setCreatedPlan(null);
-      if (mode === "create") setDoctorId(patient.doctorId);
+      requestKey.current = null;
+      if (mode === "create" && !keepDoctor) setDoctorId(patient.doctorId);
     }
     setPatientQuery(patient.name);
     setError(null);
@@ -99,8 +131,12 @@ export default function AppointmentFormModal({
       setError("Indica un precio pactado válido para el tratamiento.");
       return;
     }
-    if (newTreatment && (!planEnd || planEnd < date || !Number.isInteger(Number(planSessions)) || Number(planSessions) < 1 || Number(planSessions) > 20000)) {
+    if (newTreatment && (!estimatedEnd || estimatedEnd < date || !Number.isInteger(Number(planSessions)) || Number(planSessions) < 1 || Number(planSessions) > 20000)) {
       setError("Revisa la fecha de finalización y las sesiones previstas.");
+      return;
+    }
+    if (newTreatment && planFrequency === "single" && Number(planSessions) !== 1) {
+      setError("Selecciona una frecuencia para un plan de varias sesiones.");
       return;
     }
     const input: AppointmentInput = {
@@ -114,17 +150,18 @@ export default function AppointmentFormModal({
     setSaving(true);
     try {
       if (newTreatment) {
-        const plan = createdPlan ?? await addPlan({
+        requestKey.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        input.requestKey = requestKey.current;
+        input.newPlan = {
           patientId: selectedPatient.id, treatmentId: newTreatment.id, concept: newTreatment.name,
-          startsOn: date, totalCost: Number(planPrice.replace(/\./g, "")),
-          estimatedEnd: planEnd, estimatedSessions: Number(planSessions),
-        });
-        setCreatedPlan(plan);
-        input.planId = plan.id;
+          startsOn: date, totalCost: Number(planPrice), estimatedEnd,
+          estimatedSessions: Number(planSessions), frequency: planFrequency,
+          sessionsPerPeriod: perPeriod, manualEnd: Boolean(planEnd),
+        };
       }
       await onSave(input); // el servidor vuelve a validar horario y cruces
     } catch (err) {
-      setError(newTreatment ? `${messageOf(err)} Si el plan ya se guardó, se reutilizará al volver a intentar.` : messageOf(err));
+      setError(messageOf(err));
     } finally {
       setSaving(false);
     }
@@ -146,13 +183,27 @@ export default function AppointmentFormModal({
     );
   }
 
+  if (assigningPlan && selectedPatient) {
+    return <Modal title="Ficha del Paciente" onClose={() => setAssigningPlan(false)}
+      footer={<button type="button" className="btn-ghost" onClick={() => setAssigningPlan(false)}>Volver a la cita</button>}>
+      <PatientSummary patient={selectedPatient} nextDate={nextAppointment(appointments, selectedPatient.id, today)?.date} />
+      <PatientTreatments patient={selectedPatient} initialStart={date} onPlanSaved={(plan: TreatmentPlan) => {
+        setPlanId(plan.id);
+        setNewTreatment(null);
+        requestKey.current = null;
+        setAssigningPlan(false);
+      }} />
+    </Modal>;
+  }
+
   const selectTreatment = (treatment: Treatment) => {
     const next = treatmentEstimate(treatment, date);
     setPlanId("");
     setNewTreatment(treatment);
-    setCreatedPlan(null);
-    setPlanPrice(treatment.basePrice?.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") ?? "");
-    setPlanEnd(next.estimatedEnd);
+    requestKey.current = null;
+    setPlanPrice(treatment.basePrice?.toString() ?? "");
+    setPlanEnd("");
+    setPlanFrequency(treatment.frequency);
     setPlanSessions(String(next.estimatedSessions));
     setError(null);
   };
@@ -187,7 +238,7 @@ export default function AppointmentFormModal({
               </button>
             )}
             <button type="button" className="btn-ghost min-h-11 max-[360px]:px-2!" onClick={onClose}>Cancelar</button>
-            <button type="submit" form={formId} className="btn-orange min-h-11 justify-center text-center max-[360px]:whitespace-normal! max-[360px]:px-2!" disabled={saving}>
+            <button type="submit" form={formId} className="btn-orange min-h-11 justify-center text-center max-[360px]:whitespace-normal! max-[360px]:px-2!" disabled={saving || !time}>
               {saving ? "Guardando…" : mode === "create" ? "Guardar cita" : "Guardar cambios"}
             </button>
           </div>
@@ -195,7 +246,7 @@ export default function AppointmentFormModal({
       >
         <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-3.5">
           {error && (
-            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
+            <p ref={errorRef} role="alert" tabIndex={-1} className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
               {error}
             </p>
           )}
@@ -213,56 +264,61 @@ export default function AppointmentFormModal({
               setPatientId(null);
               setPlanId("");
               setNewTreatment(null);
-              setCreatedPlan(null);
+              requestKey.current = null;
             }}
             onSelect={selectPatient}
             onAdd={() => setCreatingPatient(true)}
           />
           <AppointmentTreatmentPicker plans={eligiblePlans} treatments={treatments.filter((t) => t.active)}
             selectedPlan={selectedPlan} selectedTreatment={newTreatment ?? undefined} enabled={!!selectedPatient}
-            disabled={saving || !!createdPlan || !selectedPatient} onAdd={() => setCreatingTreatment(true)}
-            onPlan={(plan) => { setPlanId(plan?.id ?? ""); setNewTreatment(null); setCreatedPlan(null); }}
+            disabled={saving || !selectedPatient} onAdd={() => setAssigningPlan(true)}
+            onCreateTemplate={() => setCreatingTreatment(true)}
+            onPlan={(plan) => { setPlanId(plan?.id ?? ""); setNewTreatment(null); requestKey.current = null; }}
             onTreatment={selectTreatment} />
           <p className="-mt-2 text-xs text-slate-500">{selectedPlan || newTreatment ? `Duración de la cita · ${sessionLength(durationMin)}` : `Valoración · ${sessionLength(durationMin)}`}</p>
           {newTreatment && <section className="flex flex-col gap-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3">
             <div><h3 className="text-sm font-bold text-navy">Acuerdo del tratamiento</h3><p className="text-xs text-slate-600">Primera cita de este plan para el paciente.</p></div>
-            {createdPlan && <p className="text-xs font-semibold text-brand">El plan ya se guardó. Puedes corregir la hora o el doctor y volver a guardar la cita.</p>}
             <Field label="Precio total pactado (COP)" prefix={<span className="grid size-6 place-items-center rounded-md bg-emerald-100 text-sm font-bold text-emerald-800">$</span>}>
-              <input className="input pl-10!" inputMode="numeric" value={planPrice} disabled={!!createdPlan} onChange={(e) => {
-                const digits = e.target.value.replace(/\D/g, "").slice(0, 12);
-                setPlanPrice(digits.replace(/\B(?=(\d{3})+(?!\d))/g, "."));
-              }} placeholder="150.000" />
+              <CopInput className="input pl-10!" value={planPrice} onValueChange={setPlanPrice} placeholder="150.000" />
             </Field>
+            <Field label="Frecuencia acordada">
+              <select className="input" value={planFrequency} onChange={(e) => {
+                const next = e.target.value as TreatmentFrequency;
+                setPlanFrequency(next);
+                if (next === "single") { setPlanSessions("1"); setPlanEnd(""); }
+              }}>
+                <option value="single">Una vez</option><option value="weekly">Semanal</option><option value="monthly">Mensual</option>
+              </select>
+            </Field>
+            {planEnd && <button type="button" className="btn-ghost self-start" onClick={() => setPlanEnd("")}>Recalcular fin previsto</button>}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Fin previsto"><input className="input" type="date" min={date} value={planEnd} disabled={!!createdPlan} onChange={(e) => setPlanEnd(e.target.value)} /></Field>
-              <Field label="Sesiones previstas"><input className="input" type="number" min={1} max={20000} value={planSessions} disabled={!!createdPlan} onChange={(e) => setPlanSessions(e.target.value)} /></Field>
+              <Field label="Fin previsto"><input className="input" type="date" min={date} value={estimatedEnd} onChange={(e) => setPlanEnd(e.target.value)} /></Field>
+              <Field label="Sesiones previstas"><input className="input" type="number" min={1} max={20000} value={planSessions} onChange={(e) => setPlanSessions(e.target.value)} /></Field>
             </div>
           </section>}
           <div className="mt-1 flex items-center gap-2 border-b border-slate-100 pb-2 text-sm font-bold text-navy">
             <span className="grid size-8 place-items-center rounded-lg bg-orange-50 text-orange-600"><CalendarIcon size={16} /></span>
             Detalles de la cita
           </div>
-          <AppointmentDoctorPicker value={doctorId} onChange={setDoctorId} disabled={saving} hint={
+          <AppointmentDoctorPicker inFlow value={doctorId} onChange={setDoctorId} disabled={saving} hint={
             mode === "edit" && selectedPatient && doctorId !== initial.doctorId
               ? "Al guardar, este doctor también quedará asignado en la ficha del paciente."
               : undefined
           } />
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Fecha">
-              <input className="input" type="date" value={date} disabled={!!createdPlan} onChange={(e) => {
-                const next = e.target.value;
-                setDate(next);
-                if (newTreatment && next) {
-                  const previous = estimate;
-                  const updated = treatmentEstimate(newTreatment, next);
-                  if (planEnd === previous?.estimatedEnd) setPlanEnd(updated.estimatedEnd);
-                  if (planSessions === String(previous?.estimatedSessions)) setPlanSessions(String(updated.estimatedSessions));
-                }
-              }} />
-            </Field>
-            <Field label="Hora de inicio" hint={<span className="inline-flex items-center gap-1"><ClockIcon size={12} /> Hora de atención</span>}>
-              <input className="input" type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} />
-            </Field>
+          <div ref={scheduleRef} className="grid items-start gap-3 sm:grid-cols-2">
+            <AppointmentDatePicker value={date} today={today} onChange={setDate} disabled={saving}
+              hasAvailability={(day) => timesFor(day).length > 0} open={schedulePanel === "date"}
+              onOpenChange={(open) => setSchedulePanel(open ? "date" : null)} />
+            <AppointmentTimePicker value={requestedTime} presets={presets} available={choices} invalid={invalidTime} open={schedulePanel === "time"} disabled={saving}
+              onOpenChange={(open) => setSchedulePanel(open ? "time" : null)}
+              onChange={(choice) => { setTime(choice); setError(null); }} hint={<span aria-live="polite" className="flex items-start gap-1">
+              <ClockIcon size={12} className="mt-0.5 shrink-0" />
+              <span>{closing === null ? "La clínica no atiende este día." :
+                `Atención ${formatTime(OPEN_HOUR, 0)}–${formatTime(closing, 0)}`}
+                {finish !== null && ` · Fin ${formatTime(Math.floor(finish / 60), finish % 60)}`}
+                {closing !== null && choices.length === 0 && " · Sin turnos. Elige otro día o profesional."}
+              </span>
+            </span>} />
           </div>
           <div className="grid grid-cols-2 items-end gap-3">
             <AppointmentStatusPicker value={status} onChange={setStatus} disabled={saving} />
