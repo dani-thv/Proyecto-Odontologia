@@ -66,7 +66,7 @@ export default function AppointmentPatientPicker({ patients, selected, query, on
         <label className="form-label mb-0!" htmlFor={id}>Paciente *</label>
         <button
           type="button"
-          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-brand/20 bg-brand-soft px-2.5 text-xs font-bold text-brand active:opacity-75 disabled:opacity-50"
+          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-semibold text-brand hover:underline active:opacity-75 disabled:opacity-50"
           onClick={onAdd}
           disabled={disabled}
         >

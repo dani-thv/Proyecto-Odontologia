@@ -71,7 +71,8 @@ public class AppointmentService {
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
-        return appointments.findAll(spec, Sort.by("date", "startTime")).stream().map(Mappers::toDto).toList();
+        return appointments.findAll(spec, Sort.by("date", "startTime")).stream()
+                .filter(Appointment::hasVisiblePatient).map(Mappers::toDto).toList();
     }
 
     public AppointmentDto get(Long id) {
@@ -79,7 +80,8 @@ public class AppointmentService {
     }
 
     public List<PendingDto> pendingReschedule() {
-        return pending.findAllByOrderByRequestedOnAscIdAsc().stream().map(Mappers::toDto).toList();
+        return pending.findAllByOrderByRequestedOnAscIdAsc().stream()
+                .filter(p -> p.getPatient() == null || p.getPatient().isActive()).map(Mappers::toDto).toList();
     }
 
     /**
@@ -137,7 +139,7 @@ public class AppointmentService {
             throw ApiException.unprocessable("Revisa los datos del plan y de la cita.");
         }
         Long patientId = Formats.id(req.patientId(), "paciente");
-        patients.findForUpdate(patientId).orElseThrow(() -> ApiException.notFound("Paciente", patientId));
+        patients.findForUpdate(patientId).filter(Patient::isActive).orElseThrow(() -> ApiException.notFound("Paciente", patientId));
         Appointment previous = appointments.findByRequestKey(req.requestKey()).orElse(null);
         if (previous != null && !previous.getPatient().getId().equals(patientId)) {
             throw ApiException.unprocessable("La solicitud corresponde a otro paciente.");
@@ -189,7 +191,7 @@ public class AppointmentService {
                 .orElseThrow(() -> ApiException.unprocessable("El doctor '" + req.doctorId() + "' no existe."));
         Patient patient = req.patientId() == null || req.patientId().isBlank()
                 ? null
-                : patients.findById(Formats.id(req.patientId(), "paciente"))
+                : patients.findForUpdate(Formats.id(req.patientId(), "paciente")).filter(Patient::isActive)
                         .orElseThrow(() -> ApiException.notFound("Paciente", req.patientId()));
         if (req.patient().isBlank()) {
             throw ApiException.badRequest("Escribe el nombre del paciente.");

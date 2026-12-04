@@ -16,6 +16,10 @@ public class ApiException extends RuntimeException {
         return status;
     }
 
+    public int getStatusCode() {
+        return status.value();
+    }
+
     public static ApiException notFound(String what, Object id) {
         return new ApiException(HttpStatus.NOT_FOUND, what + " no encontrado: " + id);
     }

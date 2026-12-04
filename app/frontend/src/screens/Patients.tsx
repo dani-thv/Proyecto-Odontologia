@@ -11,6 +11,7 @@ import { formatCOP, telHref, whatsappHref } from "@/utils/format";
 import { formatShortDate } from "@/utils/dates";
 import { patientBalance } from "@/utils/finance";
 import { nextAppointment } from "@/utils/patients";
+import { messageOf } from "@/api/http";
 import Modal from "@/components/Modal";
 import PatientFormModal from "@/components/PatientFormModal";
 import PersonAvatar from "@/components/PersonAvatar";
@@ -33,7 +34,7 @@ const TABLE_COLS = "grid-cols-[2.2fr_1.2fr_1.1fr_1.1fr_1.1fr_90px]";
 
 export default function Patients() {
   const { today } = useClinicClock();
-  const { patients, plans, appointments, addPatient } = useClinic();
+  const { patients, plans, appointments, addPatient, updatePatient, deactivatePatient } = useClinic();
   const isMobile = useIsMobile();
   const toast = useToast();
 
@@ -41,6 +42,9 @@ export default function Patients() {
   const [filter, setFilter] = useState<BalanceFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [action, setAction] = useState<"edit" | "deactivate" | null>(null);
+  const [deactivating, setDeactivating] = useState(false);
+  const [deactivationError, setDeactivationError] = useState<string | null>(null);
 
   const rows: Row[] = useMemo(
     () =>
@@ -73,6 +77,22 @@ export default function Patients() {
     const patient = await addPatient(input);
     setCreating(false);
     toast(`Paciente ${patient.name} registrado`);
+  };
+
+  const handleDeactivate = async () => {
+    if (!selected || deactivating) return;
+    setDeactivating(true);
+    setDeactivationError(null);
+    try {
+      await deactivatePatient(selected.id);
+      setAction(null);
+      setSelectedId(null);
+      toast(`Paciente ${selected.name} desactivado`);
+    } catch (error) {
+      setDeactivationError(messageOf(error));
+    } finally {
+      setDeactivating(false);
+    }
   };
 
   const balanceBadge = (p: Row) =>
@@ -220,7 +240,7 @@ export default function Patients() {
         </div>
       )}
 
-      {selected && (
+      {selected && !action && (
         <Modal
           title="Ficha del Paciente"
           maxWidth={460}
@@ -235,6 +255,14 @@ export default function Patients() {
         >
           <PatientSummary patient={selected} nextDate={selected.nextAppt} />
 
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-ghost" onClick={() => setAction("edit")}>Editar paciente</button>
+            <button type="button" className="btn-ghost text-red-700" onClick={() => {
+              setDeactivationError(null);
+              setAction("deactivate");
+            }}>Desactivar paciente</button>
+          </div>
+
           <PatientTreatments key={selected.id} patient={selected} />
 
           <div
@@ -247,6 +275,37 @@ export default function Patients() {
               {selected.balance === 0 ? "Al día (Sin saldo pendiente)" : `Saldo pendiente: ${formatCOP(selected.balance)}`}
             </p>
           </div>
+        </Modal>
+      )}
+
+      {selected && action === "edit" && (
+        <PatientFormModal
+          existing={patients}
+          patient={patients.find((p) => p.id === selected.id)}
+          onSave={async (input) => {
+            await updatePatient(selected.id, input);
+            setAction(null);
+            toast("Datos del paciente actualizados");
+          }}
+          onClose={() => setAction(null)}
+        />
+      )}
+
+      {selected && action === "deactivate" && (
+        <Modal
+          title="Desactivar paciente"
+          onClose={() => { if (!deactivating) setAction(null); }}
+          footer={
+            <>
+              <button type="button" className="btn-ghost" disabled={deactivating} onClick={() => setAction(null)}>Cancelar</button>
+              <button type="button" className="btn-ghost border-red-200 text-red-700" disabled={deactivating} onClick={handleDeactivate}>
+                {deactivating ? "Desactivando…" : "Confirmar desactivación"}
+              </button>
+            </>
+          }
+        >
+          <p><strong>{selected.name}</strong> dejará de aparecer en las pantallas de trabajo. Su ficha, citas, tratamientos y pagos se conservarán.</p>
+          {deactivationError && <p role="alert" className="mt-3 text-red-700">{deactivationError}</p>}
         </Modal>
       )}
 

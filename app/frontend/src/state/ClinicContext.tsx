@@ -21,6 +21,8 @@ export interface ClinicActions {
   removeAppointment: (id: string) => Promise<void>;
   confirmReminder: (reminderId: string) => Promise<void>;
   dismissReminder: (reminderId: string) => Promise<void>;
+  updatePatient: ClinicRepository["updatePatient"];
+  deactivatePatient: ClinicRepository["deactivatePatient"];
   addPatient: (input: Omit<Patient, "id">) => Promise<Patient>;
   addPayment: (planId: string, input: Omit<Payment, "id">) => Promise<void>;
   addPlan: (input: Omit<TreatmentPlan, "id" | "payments">) => Promise<TreatmentPlan>;
@@ -192,6 +194,26 @@ export function ClinicProvider({ children, repository, initialData, serverEnable
       async dismissReminder(reminderId) {
         await repo.dismissReminder(reminderId);
         setData((d) => ({ ...d, reminders: d.reminders.filter((r) => r.id !== reminderId) }));
+      },
+      async updatePatient(id, input) {
+        const patient = await repo.updatePatient(id, input);
+        setData((d) => ({ ...d, patients: d.patients.map((p) => p.id === id ? patient : p) }));
+        await refreshSchedule().catch(() => {});
+        return patient;
+      },
+      async deactivatePatient(id) {
+        await repo.deactivatePatient(id);
+        setData((d) => {
+          const hiddenAppointments = new Set(d.appointments.filter((a) => a.patientId === id).map((a) => a.id));
+          return {
+            ...d,
+            patients: d.patients.filter((p) => p.id !== id),
+            appointments: d.appointments.filter((a) => !hiddenAppointments.has(a.id)),
+            pending: d.pending.filter((p) => p.patientId !== id),
+            plans: d.plans.filter((p) => p.patientId !== id),
+            reminders: d.reminders.filter((r) => !hiddenAppointments.has(r.appointmentId)),
+          };
+        });
       },
       async addPatient(input) {
         const patient = await repo.addPatient(input);

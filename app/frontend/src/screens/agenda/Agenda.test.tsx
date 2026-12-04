@@ -51,9 +51,9 @@ describe("Agenda (escritorio)", () => {
     expect(screen.getByRole("dialog", { name: "Editar cita" })).toBeInTheDocument();
   });
 
-  it("registra un paciente desde la cita y conserva los datos del formulario", async () => {
+  it("registra el primer paciente y asigna su tratamiento sin perder el horario de la cita", async () => {
     const user = userEvent.setup();
-    renderApp(<Agenda />);
+    renderApp(<Agenda />, { initial: { patients: [], appointments: [], pending: [], plans: [], reminders: [] } });
     await user.click(screen.getByRole("button", { name: /Nueva cita/ }));
     const dialog = screen.getByRole("dialog", { name: "Nueva cita" });
     await user.type(within(dialog).getByLabelText("Paciente *"), "Paciente Nuevo");
@@ -64,14 +64,23 @@ describe("Agenda (escritorio)", () => {
     expect(within(patientForm).getByLabelText("Nombre completo *")).toHaveValue("Paciente Nuevo");
     await user.type(within(patientForm).getByLabelText("Cédula *"), "234567890");
     await user.type(within(patientForm).getByLabelText("Teléfono *"), "3005551234");
-    await user.click(within(patientForm).getByRole("button", { name: "Guardar paciente" }));
+    await user.click(within(patientForm).getByRole("button", { name: "Guardar y asignar tratamiento" }));
+    const profile = within(await screen.findByRole("dialog", { name: "Ficha del Paciente" }));
+    await user.selectOptions(profile.getByLabelText("Tratamiento"), "demo-1");
+    await user.click(profile.getByRole("button", { name: "Guardar plan" }));
     const restored = await screen.findByRole("dialog", { name: "Nueva cita" });
     expect(within(restored).getByLabelText("Paciente *")).toHaveValue("Paciente Nuevo");
     expect(within(restored).getByRole("textbox", { name: "Hora de inicio" })).toHaveValue("15:00");
+    expect(within(restored).getByRole("combobox", { name: "Tratamiento" })).toHaveValue("Control de ortodoncia");
+    const state = within(restored).getByRole("combobox", { name: "Estado" });
+    await user.selectOptions(state, "urgent");
+    expect(state).toHaveValue("urgent");
     await user.click(within(restored).getByRole("button", { name: "Guardar cita" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Cita programada para Paciente Nuevo");
-    expect(screen.getAllByRole("button", { name: /Paciente Nuevo/ }).length).toBeGreaterThan(0);
+    await user.click(screen.getAllByRole("button", { name: /Paciente Nuevo/ })[0]!);
+    const saved = within(await screen.findByRole("dialog", { name: "Editar cita" }));
+    expect(saved.getByRole("combobox", { name: "Estado" })).toHaveValue("urgent");
   });
 
   it("asigna un plan desde la ficha y restaura la cita con el plan seleccionado", async () => {

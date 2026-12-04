@@ -49,7 +49,7 @@ public class PaymentService {
     public List<PlanDto> list(Long patientId) {
         List<TreatmentPlan> found = patientId == null ? plans.findAllByOrderByIdAsc()
                 : plans.findByPatientIdOrderByIdAsc(patientId);
-        return found.stream().map(Mappers::toDto).toList();
+        return found.stream().filter(plan -> plan.getPatient().isActive()).map(Mappers::toDto).toList();
     }
 
     public PlanDto get(Long id) {
@@ -58,7 +58,7 @@ public class PaymentService {
 
     @Transactional
     public PlanDto create(PlanRequest req) {
-        Patient patient = patients.findById(Formats.id(req.patientId(), "paciente"))
+        Patient patient = patients.findForUpdate(Formats.id(req.patientId(), "paciente")).filter(Patient::isActive)
                 .orElseThrow(() -> ApiException.notFound("Paciente", req.patientId()));
         TreatmentPlan plan;
         if (req.treatmentId() == null || req.treatmentId().isBlank()) {

@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-04T00:26:49.080Z",
+  "frontend": "https://odontologia-garcia-osorio.web.app",
+  "api": "https://3-133-203-31.sslip.io",
+  "results": [
+    {
+      "name": "Firebase Hosting por HTTPS",
+      "result": "Conforme",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "Salud de la API por HTTPS",
+      "result": "Conforme",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "Pacientes exige autenticación",
+      "result": "Conforme",
+      "detail": "HTTP 401"
+    },
+    {
+      "name": "Sesión anónima rechazada",
+      "result": "Conforme",
+      "detail": "HTTP 401"
+    },
+    {
+      "name": "CORS para Firebase Hosting",
+      "result": "Conforme",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "CORS para un origen ajeno",
+      "result": "Conforme",
+      "detail": "HTTP 403"
+    },
+    {
+      "name": "Solicitud de acceso sin token CSRF",
+      "result": "Conforme",
+      "detail": "HTTP 403"
+    },
+    {
+      "name": "Inicio de sesión autorizado",
+      "result": "Conforme",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "Atributos de seguridad de la cookie",
+      "result": "Conforme",
+      "detail": "Secure, HttpOnly, SameSite=None y Partitioned"
+    },
+    {
+      "name": "Sesión autenticada disponible",
+      "result": "Conforme",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "Cierre e invalidación de la sesión",
+      "result": "Conforme",
+      "detail": "HTTP 204, luego HTTP 401"
+    }
+  ],
+  "failures": 0
+}

@@ -15,6 +15,10 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     @org.springframework.data.jpa.repository.Query("select a from Appointment a where a.id = :id")
     java.util.Optional<Appointment> findForUpdate(Long id);
 
+    @org.springframework.data.jpa.repository.Query("""
+            select a from Appointment a left join a.patient p
+            where a.doctor.id = :doctorId and a.date = :date and (p is null or p.active = true)
+            """)
     List<Appointment> findByDoctorIdAndDate(String doctorId, LocalDate date);
 
     List<Appointment> findByDateOrderByStartTime(LocalDate date);
@@ -23,5 +27,9 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
 
     java.util.Optional<Appointment> findByRequestKey(String requestKey);
 
+    @org.springframework.data.jpa.repository.Query("""
+            select count(a) from Appointment a left join a.patient p
+            where a.status = :status and a.date >= :date and (p is null or p.active = true)
+            """)
     long countByStatusAndDateGreaterThanEqual(AppointmentStatus status, LocalDate date);
 }

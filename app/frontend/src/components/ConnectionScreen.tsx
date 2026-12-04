@@ -2,7 +2,7 @@ import { useClinic } from "@/state/ClinicContext";
 import { ToothIcon } from "./icons";
 
 /** Pantalla completa mientras se cargan los datos o si el servidor no responde. */
-export default function ConnectionScreen({ onDemo }: { onDemo: () => void }) {
+export default function ConnectionScreen({ onDemo }: { onDemo?: () => void }) {
   const { status, error, retry } = useClinic();
 
   return (
@@ -22,17 +22,20 @@ export default function ConnectionScreen({ onDemo }: { onDemo: () => void }) {
           <div role="alert" className="mt-5">
             <p className="text-[15px] font-bold text-slate-800">No se pudo conectar con el servidor</p>
             <p className="mt-1 text-[13px] text-slate-500">
-              {error ?? "El servidor no respondió."} Revisa que el backend y la base de datos estén encendidos
-              (<code className="rounded bg-slate-100 px-1">./demo.sh start</code>).
+              {error ?? "El servidor no respondió."} {onDemo ? (
+                <>Revisa que el backend y la base de datos estén encendidos (<code className="rounded bg-slate-100 px-1">./demo.sh start</code>).</>
+              ) : "Intenta de nuevo en unos minutos."}
             </p>
             <div className="mt-5 flex flex-col gap-2">
               <button type="button" className="btn-blue justify-center py-2.5" onClick={retry}>Reintentar</button>
-              <button type="button" className="btn-ghost justify-center py-2.5" onClick={onDemo}>
-                Continuar en modo demostración
-              </button>
-              <p className="text-[11.5px] text-slate-400">
-                El modo demostración usa datos de ejemplo en memoria: no se guardan al recargar.
-              </p>
+              {onDemo && <>
+                <button type="button" className="btn-ghost justify-center py-2.5" onClick={onDemo}>
+                  Continuar en modo demostración
+                </button>
+                <p className="text-[11.5px] text-slate-400">
+                  El modo demostración usa datos de ejemplo en memoria: no se guardan al recargar.
+                </p>
+              </>}
             </div>
           </div>
         )}

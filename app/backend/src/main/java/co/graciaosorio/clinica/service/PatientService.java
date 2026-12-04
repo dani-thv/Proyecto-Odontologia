@@ -18,7 +18,6 @@ import co.graciaosorio.clinica.dto.Mappers;
 import co.graciaosorio.clinica.exception.ApiException;
 import co.graciaosorio.clinica.repository.DoctorRepository;
 import co.graciaosorio.clinica.repository.PatientRepository;
-import co.graciaosorio.clinica.repository.TreatmentPlanRepository;
 import jakarta.persistence.criteria.Predicate;
 
 @Service
@@ -42,17 +41,16 @@ public class PatientService {
 
     private final PatientRepository patients;
     private final DoctorRepository doctors;
-    private final TreatmentPlanRepository plans;
 
-    public PatientService(PatientRepository patients, DoctorRepository doctors, TreatmentPlanRepository plans) {
+    public PatientService(PatientRepository patients, DoctorRepository doctors) {
         this.patients = patients;
         this.doctors = doctors;
-        this.plans = plans;
     }
 
     public List<PatientDto> list(String q, BalanceFilter filter) {
         Specification<Patient> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.isTrue(root.get("active")));
             if (q != null && !q.isBlank()) {
                 String like = "%" + q.trim().toLowerCase() + "%";
                 predicates.add(cb.or(cb.like(cb.lower(root.get("fullName")), like),
@@ -85,7 +83,8 @@ public class PatientService {
 
     @Transactional
     public PatientDto update(Long id, PatientRequest req) {
-        Patient patient = find(id);
+        Patient patient = patients.findForUpdate(id).filter(Patient::isActive)
+                .orElseThrow(() -> ApiException.notFound("Paciente", id));
         String cedula = Formats.cedula(req.cedula());
         patients.findByDocumentId(cedula).filter(other -> !other.getId().equals(id)).ifPresent(other -> {
             throw ApiException.conflict("Ya existe un paciente con esta cédula.");
@@ -95,12 +94,9 @@ public class PatientService {
     }
 
     @Transactional
-    public void delete(Long id) {
-        Patient patient = find(id);
-        if (plans.existsByPatientId(id)) {
-            throw ApiException.conflict("No se puede eliminar un paciente con tratamientos o pagos registrados.");
-        }
-        patients.delete(patient);
+    public void deactivate(Long id) {
+        Patient patient = patients.findForUpdate(id).orElseThrow(() -> ApiException.notFound("Paciente", id));
+        patient.deactivate();
     }
 
     private Map<Long, Long> balances() {
@@ -112,7 +108,7 @@ public class PatientService {
     }
 
     private Patient find(Long id) {
-        return patients.findById(id).orElseThrow(() -> ApiException.notFound("Paciente", id));
+        return patients.findById(id).filter(Patient::isActive).orElseThrow(() -> ApiException.notFound("Paciente", id));
     }
 
     private Doctor doctor(String id) {

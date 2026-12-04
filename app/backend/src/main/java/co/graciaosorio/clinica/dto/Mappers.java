@@ -58,12 +58,13 @@ public final class Mappers {
     }
 
     public static PendingDto toDto(PendingReschedule p) {
+        String phone = p.getPatient() == null ? p.getPhone() : p.getPatient().getPhone();
         String msg = "Hola *" + p.getName() + "*, te saludamos de la Clínica Odontológica Gracia & Osorio. "
                 + "Te escribimos para reagendar tu cita de *" + p.getTreatment() + "*. ¿Qué día y horario te convendría?";
-        String whatsappUrl = Formats.whatsappUrl(p.getPhone(), msg);
+        String whatsappUrl = Formats.whatsappUrl(phone, msg);
         return new PendingDto(String.valueOf(p.getId()),
                 p.getPatient() == null ? null : String.valueOf(p.getPatient().getId()),
-                p.getName(), p.getTreatment(), p.getPhone(), p.getRequestedOn(), whatsappUrl);
+                p.getName(), p.getTreatment(), phone, p.getRequestedOn(), whatsappUrl);
     }
 
     public static PaymentDto toDto(Payment p) {

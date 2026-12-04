@@ -35,6 +35,9 @@ public class Patient {
     @JoinColumn(name = "doctor_id")
     private Doctor doctor;
 
+    @Column(nullable = false)
+    private boolean active = true;
+
     @Column(name = "last_visit")
     private LocalDate lastVisit;
 
@@ -68,6 +71,9 @@ public class Patient {
     public void assignDoctor(Doctor doctor) {
         this.doctor = doctor;
     }
+
+    public void deactivate() { active = false; }
+    public boolean isActive() { return active; }
 
     public Long getId() { return id; }
     public String getDocumentId() { return documentId; }

@@ -32,6 +32,8 @@ export interface ClinicRepository {
   confirmReminder(id: string): Promise<void>;
   dismissReminder(id: string): Promise<void>;
 
+  updatePatient(id: string, input: Omit<Patient, "id">): Promise<Patient>;
+  deactivatePatient(id: string): Promise<void>;
   addPatient(input: Omit<Patient, "id">): Promise<Patient>;
   addPlan(input: Omit<TreatmentPlan, "id" | "payments">): Promise<TreatmentPlan>;
   /** Devuelve el tratamiento actualizado (con el abono nuevo). */

@@ -31,7 +31,7 @@ public class ReminderService {
     public List<ReminderDto> list() {
         return reminders.findAllWithDetails().stream()
                 .filter(r -> r.getStatus() != ReminderStatus.DISMISSED)
-                .filter(r -> isEligible(r.getAppointment()))
+                .filter(r -> r.getAppointment().hasVisiblePatient() && isEligible(r.getAppointment()))
                 .map(Mappers::toDto).toList();
     }
 

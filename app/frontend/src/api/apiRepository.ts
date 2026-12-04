@@ -88,6 +88,9 @@ export function createApiRepository(): ClinicRepository {
     },
     dismissReminder: (id) => request<void>(`/api/reminders/${id}`, { method: "DELETE" }),
 
+    updatePatient: async (id, input) =>
+      toPatient(await request<PatientDto>(`/api/patients/${id}`, { method: "PUT", body: input })),
+    deactivatePatient: (id) => request<void>(`/api/patients/${id}`, { method: "DELETE" }),
     addPatient: async (input) => toPatient(await request<PatientDto>("/api/patients", { method: "POST", body: input })),
     addPlan: async (input) => toPlan(await request<PlanDto>("/api/treatment-plans", { method: "POST", body: input })),
     addPayment: async (planId, input: Omit<Payment, "id">) => {

@@ -15,6 +15,8 @@ public interface PatientRepository extends JpaRepository<Patient, Long>, JpaSpec
     @Query("select p from Patient p where p.id = :id")
     Optional<Patient> findForUpdate(Long id);
 
+    long countByActiveTrue();
+
     boolean existsByDocumentId(String documentId);
 
     Optional<Patient> findByDocumentId(String documentId);

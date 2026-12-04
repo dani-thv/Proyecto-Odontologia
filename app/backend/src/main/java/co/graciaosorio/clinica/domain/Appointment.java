@@ -100,6 +100,8 @@ public class Appointment {
     public void setStatus(AppointmentStatus status) { this.status = status; }
 
     public Long getId() { return id; }
+    public boolean hasVisiblePatient() { return patient == null || patient.isActive(); }
+
     public Patient getPatient() { return patient; }
     public String getPatientName() { return patientName; }
     public String getTreatment() { return treatment; }

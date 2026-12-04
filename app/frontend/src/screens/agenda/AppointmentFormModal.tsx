@@ -173,11 +173,13 @@ export default function AppointmentFormModal({
         existing={patients}
         initialName={!selectedPatient && /\p{L}/u.test(patientQuery) ? patientQuery.trim() : ""}
         initialDoctorId={doctorId}
+        assignTreatmentAfterSave
         onClose={() => setCreatingPatient(false)}
         onSave={async (input) => {
           const patient = await onCreatePatient(input);
           selectPatient(patient);
           setCreatingPatient(false);
+          setAssigningPlan(true);
         }}
       />
     );
@@ -275,7 +277,7 @@ export default function AppointmentFormModal({
             onCreateTemplate={() => setCreatingTreatment(true)}
             onPlan={(plan) => { setPlanId(plan?.id ?? ""); setNewTreatment(null); requestKey.current = null; }}
             onTreatment={selectTreatment} />
-          <p className="-mt-2 text-xs text-slate-500">{selectedPlan || newTreatment ? `Duración de la cita · ${sessionLength(durationMin)}` : `Valoración · ${sessionLength(durationMin)}`}</p>
+          {selectedPatient && <p className="-mt-2 text-xs text-slate-500">{selectedPlan || newTreatment ? `Duración de la cita · ${sessionLength(durationMin)}` : `Valoración · ${sessionLength(durationMin)}`}</p>}
           {newTreatment && <section className="flex flex-col gap-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3">
             <div><h3 className="text-sm font-bold text-navy">Acuerdo del tratamiento</h3><p className="text-xs text-slate-600">Primera cita de este plan para el paciente.</p></div>
             <Field label="Precio total pactado (COP)" prefix={<span className="grid size-6 place-items-center rounded-md bg-emerald-100 text-sm font-bold text-emerald-800">$</span>}>

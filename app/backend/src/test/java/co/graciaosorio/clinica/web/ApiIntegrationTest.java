@@ -274,8 +274,16 @@ class ApiIntegrationTest {
 
         perform(delete("/api/patients/16")).andExpect(status().isNoContent());
         perform(get("/api/patients/16")).andExpect(status().isNotFound());
-        // Valentina tiene tratamiento y pagos: no se puede borrar.
-        perform(delete("/api/patients/3")).andExpect(status().isConflict());
+        Integer plansBefore = jdbc.queryForObject("select count(*) from treatment_plan where patient_id = 3", Integer.class);
+        perform(delete("/api/patients/3")).andExpect(status().isNoContent());
+        perform(delete("/api/patients/3")).andExpect(status().isNoContent());
+        perform(get("/api/patients/3")).andExpect(status().isNotFound());
+        perform(get("/api/patients").param("q", "valentina")).andExpect(jsonPath("$", hasSize(0)));
+        perform(get("/api/treatment-plans").param("patientId", "3")).andExpect(jsonPath("$", hasSize(0)));
+        org.junit.jupiter.api.Assertions.assertEquals(Boolean.FALSE,
+                jdbc.queryForObject("select active from patient where id = 3", Boolean.class));
+        org.junit.jupiter.api.Assertions.assertEquals(plansBefore,
+                jdbc.queryForObject("select count(*) from treatment_plan where patient_id = 3", Integer.class));
         perform(get("/api/patients/abc")).andExpect(status().isBadRequest());
     }
 
@@ -628,6 +636,7 @@ class ApiIntegrationTest {
                         .header("Origin", "http://localhost:8443")
                         .header("Access-Control-Request-Method", "POST"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:8443"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:8443"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
     }
 }

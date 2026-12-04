@@ -28,6 +28,7 @@ const byRequestedOn = (a: PendingPatient, b: PendingPatient) => a.requestedOn.lo
 export function createLocalRepository(seed?: Partial<ClinicData>): LocalRepository {
   let state = copyData({ ...createDemoData(clinicTime().today), ...seed });
 
+  const inactivePatients = new Set<string>();
   const dismissed = new Set<string>();
   const visibleReminders = () => state.reminders.filter((reminder) => {
     const appointment = state.appointments.find((a) => a.id === reminder.appointmentId);
@@ -52,7 +53,18 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
       syncReminder(appointment);
     }
   }
-  const snapshot = () => copyData({ ...state, pending: [...state.pending].sort(byRequestedOn), reminders: visibleReminders() });
+  const visibleAppointments = () => state.appointments.filter((a) => !a.patientId || !inactivePatients.has(a.patientId));
+  const snapshot = () => {
+    const appointments = visibleAppointments();
+    return copyData({
+      ...state,
+      patients: state.patients.filter((p) => !inactivePatients.has(p.id)),
+      appointments,
+      pending: state.pending.filter((p) => !p.patientId || !inactivePatients.has(p.patientId)).sort(byRequestedOn),
+      plans: state.plans.filter((p) => !inactivePatients.has(p.patientId)),
+      reminders: visibleReminders().filter((r) => appointments.some((a) => a.id === r.appointmentId)),
+    });
+  };
 
   const requests = new Map<string, string>();
 
@@ -82,7 +94,7 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
       : { ...details, id };
     if (savedPlan) {
       if (savedPlan.patientId !== details.patientId) throw new Error("El tratamiento debe pertenecer al paciente seleccionado.");
-      const error = validateAppointment(appointment, state.appointments, id);
+      const error = validateAppointment(appointment, visibleAppointments(), id);
       if (error) throw new Error(error);
       state.plans = [...state.plans, savedPlan];
       if (requestKey) requests.set(requestKey, id);
@@ -93,9 +105,9 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
   return {
     snapshot,
     load: async () => snapshot(),
-    loadAppointments: async () => [...state.appointments],
+    loadAppointments: async () => visibleAppointments(),
     loadPending: async () => snapshot().pending,
-    loadReminders: async () => visibleReminders(),
+    loadReminders: async () => snapshot().reminders,
 
     async saveTreatment(input, id) {
       if (state.treatments?.some((t) => t.id !== id && t.name.toLowerCase() === input.name.toLowerCase())) {
@@ -189,6 +201,21 @@ export function createLocalRepository(seed?: Partial<ClinicData>): LocalReposito
       dismissed.add(id);
     },
 
+    async updatePatient(id, input) {
+      if (inactivePatients.has(id) || !state.patients.some((p) => p.id === id)) {
+        throw new Error("Paciente no encontrado.");
+      }
+      if (state.patients.some((p) => p.id !== id && p.cedula === input.cedula)) {
+        throw new Error("Ya existe un paciente con esta cédula.");
+      }
+      const patient = { ...input, id };
+      state.patients = state.patients.map((p) => p.id === id ? patient : p);
+      state.pending = state.pending.map((p) => p.patientId === id ? { ...p, phone: patient.phone } : p);
+      return patient;
+    },
+    async deactivatePatient(id) {
+      inactivePatients.add(id);
+    },
     async addPatient(input) {
       const patient: Patient = { ...input, id: makeId("pat") };
       state.patients = [...state.patients, patient];

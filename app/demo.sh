@@ -9,8 +9,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "${JAVA_HOME:-}" && -d "/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home" ]]; then
+  export JAVA_HOME="/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
 RUN="$ROOT/.run"
 PG="$ROOT/database/scripts/local-pg.sh"
+export PGPORT="${PGPORT:-5433}"
+export DB_URL="${DB_URL:-jdbc:postgresql://localhost:$PGPORT/gracia_osorio}"
 BACKEND_PORT=8080
 FRONT_PORT="${PORT:-8443}"
 mkdir -p "$RUN"
@@ -48,7 +54,7 @@ start() {
   echo "▸ Backend"
   if alive backend; then echo "   ya estaba encendido"; else
     # `cd` va en su propia línea: con `cd x && cmd &` bash deja un subproceso extra que retiene la salida del script.
-    (cd "$ROOT/backend"; nohup ./mvnw -q spring-boot:run > "$RUN/backend.log" 2>&1 < /dev/null & echo $! > "$RUN/backend.pid")
+    (cd "$ROOT/backend"; DB_URL="$DB_URL" nohup ./mvnw -q spring-boot:run > "$RUN/backend.log" 2>&1 < /dev/null & echo $! > "$RUN/backend.pid")
     wait_for "http://127.0.0.1:$BACKEND_PORT/api/health" backend 90
     echo "   listo en http://localhost:$BACKEND_PORT"
   fi
@@ -56,7 +62,7 @@ start() {
   echo "▸ Frontend"
   if alive frontend; then echo "   ya estaba encendido"; else
     [[ -d "$ROOT/frontend/node_modules" ]] || (cd "$ROOT/frontend" && pnpm install)
-    (cd "$ROOT/frontend"; PORT="$FRONT_PORT" nohup pnpm exec vite > "$RUN/frontend.log" 2>&1 < /dev/null & echo $! > "$RUN/frontend.pid")
+    (cd "$ROOT/frontend"; PORT="$FRONT_PORT" nohup ./node_modules/.bin/vite --host > "$RUN/frontend.log" 2>&1 < /dev/null & echo $! > "$RUN/frontend.pid")
     wait_for "http://127.0.0.1:$FRONT_PORT/" frontend 40
     wait_for "http://127.0.0.1:$FRONT_PORT/api/health" "frontend (proxy hacia el backend)" 10
   fi

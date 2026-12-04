@@ -53,11 +53,12 @@ public class DashboardService {
                 tomorrowActive.size(),
                 (int) tomorrowActive.stream().filter(a -> a.getStatus() == AppointmentStatus.CONFIRMED).count(),
                 appointments.countByStatusAndDateGreaterThanEqual(AppointmentStatus.PENDING, day),
-                patients.count());
+                patients.countByActiveTrue());
     }
 
     private List<Appointment> active(LocalDate date) {
         return appointments.findByDateOrderByStartTime(date).stream()
+                .filter(Appointment::hasVisiblePatient)
                 .filter(a -> a.getStatus() != AppointmentStatus.CANCELLED)
                 .toList();
     }

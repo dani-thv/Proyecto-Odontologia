@@ -1,0 +1,11 @@
+{$API_DOMAIN} {
+	handle /api/* {
+		reverse_proxy backend:8080 {
+			# Firebase Hosting and the API use different sites.
+			header_down Set-Cookie "(?i)^(JSESSIONID=.*)$" "$1; SameSite=None; Partitioned"
+		}
+	}
+	handle {
+		respond 404
+	}
+}

@@ -10,19 +10,21 @@ import { IdCardIcon, PhoneIcon, UserIcon } from "./icons";
 
 interface Props {
   existing: Patient[];
+  patient?: Patient;
   initialName?: string;
   initialDoctorId?: DoctorId;
+  assignTreatmentAfterSave?: boolean;
   onSave: (patient: Omit<Patient, "id">) => Promise<void>;
   onClose: () => void;
 }
 
 type Errors = Partial<Record<"name" | "cedula" | "phone", string>>;
 
-export default function PatientFormModal({ existing, initialName = "", initialDoctorId = "carlos", onSave, onClose }: Props) {
-  const [name, setName] = useState(initialName);
-  const [cedula, setCedula] = useState("");
-  const [phone, setPhone] = useState("");
-  const [doctorId, setDoctorId] = useState<DoctorId>(initialDoctorId);
+export default function PatientFormModal({ existing, patient, initialName = "", initialDoctorId = "carlos", assignTreatmentAfterSave = false, onSave, onClose }: Props) {
+  const [name, setName] = useState(patient?.name ?? initialName);
+  const [cedula, setCedula] = useState(patient?.cedula ?? "");
+  const [phone, setPhone] = useState(patient?.phone ?? "");
+  const [doctorId, setDoctorId] = useState<DoctorId>(patient?.doctorId ?? initialDoctorId);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -34,7 +36,7 @@ export default function PatientFormModal({ existing, initialName = "", initialDo
     const cedulaDigits = cedula.replace(/\D/g, "");
     if (name.trim().length < 3) next.name = "Escribe el nombre completo del paciente.";
     if (cedulaDigits.length < 6) next.cedula = "La cédula debe tener al menos 6 dígitos.";
-    else if (existing.some((p) => p.cedula.replace(/\D/g, "") === cedulaDigits)) {
+    else if (existing.some((p) => p.id !== patient?.id && p.cedula.replace(/\D/g, "") === cedulaDigits)) {
       next.cedula = "Ya existe un paciente con esta cédula.";
     }
     if (phone.replace(/\D/g, "").length < 7) next.phone = "Escribe un teléfono válido.";
@@ -49,7 +51,7 @@ export default function PatientFormModal({ existing, initialName = "", initialDo
         cedula: formatCedula(cedula),
         phone: formatPhone(phone),
         doctorId,
-        lastVisit: null,
+        lastVisit: patient?.lastVisit ?? null,
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setErrors({ cedula: err.message });
@@ -64,15 +66,17 @@ export default function PatientFormModal({ existing, initialName = "", initialDo
     if (!saving) onClose();
   };
 
+  const saveLabel = assignTreatmentAfterSave ? "Guardar y asignar tratamiento" : patient ? "Guardar cambios" : "Guardar paciente";
+
   return (
     <Modal
-      title="Nuevo paciente"
+      title={patient ? "Editar paciente" : "Nuevo paciente"}
       onClose={close}
       footer={
         <>
           <button type="button" className="btn-ghost" onClick={close} disabled={saving}>Cancelar</button>
-          <button type="submit" form="patient-form" className="btn-orange" disabled={saving}>
-            {saving ? "Guardando…" : "Guardar paciente"}
+          <button type="submit" form="patient-form" className="btn-orange whitespace-normal!" disabled={saving}>
+            {saving ? "Guardando…" : saveLabel}
           </button>
         </>
       }

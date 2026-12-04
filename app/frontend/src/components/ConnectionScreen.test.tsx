@@ -18,6 +18,19 @@ function flakyRepo(failures: number): { repo: ClinicRepository; load: ReturnType
 }
 
 describe("ConnectionScreen", () => {
+  it("oculta los datos de demostración y el comando local al usar una API publicada", async () => {
+    vi.stubEnv("VITE_API_URL", "https://api.example.invalid");
+    try {
+      const { repo } = flakyRepo(1);
+      renderApp(<App />, { route: "/inicio", repository: repo });
+      expect(await screen.findByRole("alert")).toHaveTextContent("Intenta de nuevo en unos minutos.");
+      expect(screen.queryByRole("button", { name: /demostración/ })).not.toBeInTheDocument();
+      expect(screen.queryByText("./demo.sh start")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("muestra 'cargando' y luego la app cuando el servidor responde", async () => {
     const { repo } = flakyRepo(0);
     renderApp(<App />, { route: "/inicio", repository: repo });

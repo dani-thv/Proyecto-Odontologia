@@ -39,7 +39,7 @@ export default function App() {
   const isProfile = pathname === "/perfil";
   const title = isProfile ? "Mi perfil" : section?.label ?? "Agenda";
 
-  const openDemo = () => {
+  const openDemo = import.meta.env.VITE_API_URL ? undefined : () => {
     continueInDemoMode();
     startDemo();
   };

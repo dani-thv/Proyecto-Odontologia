@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Horario de encendido y apagado de la EC2 del demo
+Parameters:
+  InstanceId:
+    Type: AWS::EC2::Instance::Id
+Resources:
+  ClinicSchedules:
+    Type: AWS::Scheduler::ScheduleGroup
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !GetAtt ClinicSchedules.Arn
+      Policies:
+        - PolicyName: ControlDemoInstance
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:StartInstances
+                  - ec2:StopInstances
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${InstanceId}
+  StartDemo:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: odontologia-demo-encender
+      GroupName: !Ref ClinicSchedules
+      State: ENABLED
+      ScheduleExpression: cron(30 7 ? * MON-SAT *)
+      ScheduleExpressionTimezone: America/Bogota
+      FlexibleTimeWindow: {Mode: 'OFF'}
+      Target:
+        Arn: !Sub arn:${AWS::Partition}:scheduler:::aws-sdk:ec2:startInstances
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: !Sub '{"InstanceIds":["${InstanceId}"]}'
+        RetryPolicy: {MaximumEventAgeInSeconds: 900, MaximumRetryAttempts: 3}
+  StopDemo:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: odontologia-demo-apagar
+      GroupName: !Ref ClinicSchedules
+      State: ENABLED
+      ScheduleExpression: cron(15 19 ? * MON-SAT *)
+      ScheduleExpressionTimezone: America/Bogota
+      FlexibleTimeWindow: {Mode: 'OFF'}
+      Target:
+        Arn: !Sub arn:${AWS::Partition}:scheduler:::aws-sdk:ec2:stopInstances
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: !Sub '{"InstanceIds":["${InstanceId}"]}'
+        RetryPolicy: {MaximumEventAgeInSeconds: 900, MaximumRetryAttempts: 3}
+Outputs:
+  ScheduleGroup:
+    Value: !Ref ClinicSchedules

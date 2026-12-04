@@ -59,9 +59,9 @@ public class PatientController {
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Elimina un paciente sin tratamientos ni pagos (409 en caso contrario)")
+    @Operation(summary = "Desactiva un paciente y conserva sus registros relacionados")
     public ResponseEntity<Void> delete(@PathVariable String id) {
-        service.delete(Formats.id(id, "paciente"));
+        service.deactivate(Formats.id(id, "paciente"));
         return ResponseEntity.noContent().build();
     }
 }
